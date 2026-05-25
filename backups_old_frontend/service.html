@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Our Services - Sharemate</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/service.css') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <header class="reveal">
+        <a href="{{ url_for('upload_bp.index') }}" class="logo">Sharemate</a>
+        <nav class="navigation">
+            <a href="{{ url_for('upload_bp.index') }}">Main Page</a>
+            <a href="{{ url_for('upload_bp.about') }}">About</a>
+            <a href="{{ url_for('upload_bp.team') }}">Team</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero-section">
+            <div class="container reveal">
+                <h1 class="hero-title">Your Trust, Our Technology.</h1>
+                <p class="hero-intro">Sharemate is more than a tool—it's a promise. We deliver a secure, anonymous, and
+                    effortless file-sharing experience, designed for the moments that matter.</p>
+            </div>
+        </section>
+
+        <section class="features-section">
+            <div class="container">
+                <h2 class="section-title reveal">Core Features, Masterfully Engineered</h2>
+                <div class="features-grid">
+                    <div class="feature-card reveal">
+                        <div class="card-icon">🔑</div>
+                        <h3>End-to-End Encryption</h3>
+                        <p>Your files are encrypted the moment you upload and only decrypted by the recipient. Your
+                            privacy is not a feature; it's our foundation.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">👻</div>
+                        <h3>Zero-Friction Sharing</h3>
+                        <p>No accounts. No tracking. No history. Just a secure link between you and your recipient,
+                            powered by a one-time passcode.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">⏳</div>
+                        <h3>Self-Destructing Files</h3>
+                        <p>Your data is yours. Files are automatically and permanently deleted after a set time or
+                            download limit, leaving no trace behind.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">🌍</div>
+                        <h3>Global & Instant</h3>
+                        <p>Powered by a robust cloud backend, your files are delivered securely anywhere in the world in
+                            an instant. No delays, just delivery.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="advanced-section">
+            <div class="container">
+                <h2 class="section-title reveal">Total Control at Your Fingertips</h2>
+                <p class="section-intro reveal">Our Advanced Features panel gives you granular control over every share.
+                </p>
+                <div class="advanced-grid">
+                    <div class="advanced-item reveal">
+                        <h4>Custom Expiry Time</h4>
+                        <p>Set files to expire in minutes or seconds for maximum urgency and security.</p>
+                    </div>
+                    <div class="advanced-item reveal">
+                        <h4>Download Limits</h4>
+                        <p>Ensure a file can only be downloaded a specific number of times before it's deleted.</p>
+                    </div>
+                    <div class="advanced-item reveal">
+                        <h4>Custom OTPs</h4>
+                        <p>Choose your preferred OTP length and type for a tailored security experience.</p>
+                    </div>
+                    <div class="advanced-item reveal">
+                        <h4>Display Options</h4>
+                        <p>Decide if the recipient should download the file directly or view it in the browser.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="cta-section">
+            <div class="container reveal">
+                <h2>Experience the Future of Sharing.</h2>
+                <p>Simple, Secure, and Ready When You Are.</p>
+                <a href="{{ url_for('upload_bp.upload_route') }}" class="cta-button">Share a File Now</a>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2025 Sharemate. All Rights Reserved.</p>
+    </footer>
+
+    <script>
+        // JavaScript for Scroll-Triggered Animations
+        const revealElements = document.querySelectorAll('.reveal');
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                }
+            });
+        }, {
+            threshold: 0.1
+        });
+        revealElements.forEach(element => {
+            observer.observe(element);
+        });
+    </script>
+</body>
+
+</html>

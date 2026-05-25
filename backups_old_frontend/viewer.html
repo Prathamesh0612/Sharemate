@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ file_name }} | Sharemate Viewer</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body,
+        html {
+            height: 100%;
+            font-family: 'Poppins', sans-serif;
+            background: #1a1a2e;
+            color: #e0e0e0;
+            overflow: hidden;
+        }
+
+        .viewer-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 50px;
+            background: #16213e;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        }
+
+        .viewer-bar .file-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #e0e0e0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 50%;
+        }
+
+        .viewer-bar .bar-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .bar-btn {
+            padding: 6px 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: 'Poppins', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .bar-btn.back {
+            background: #6c757d;
+            color: white;
+        }
+
+        .bar-btn.back:hover {
+            background: #555;
+        }
+
+        .bar-btn.copy {
+            background: #28a745;
+            color: white;
+        }
+
+        .bar-btn.copy:hover {
+            background: #1e7e34;
+        }
+
+        .bar-btn.copy.copied {
+            background: #6c757d;
+        }
+
+        .viewer-content {
+            position: absolute;
+            top: 50px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: auto;
+            background: #0f0f23;
+        }
+
+        .viewer-content img {
+            max-width: 95%;
+            max-height: 95%;
+            object-fit: contain;
+            border-radius: 4px;
+        }
+
+        .viewer-content video {
+            max-width: 95%;
+            max-height: 95%;
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .viewer-content audio {
+            width: 80%;
+            max-width: 500px;
+        }
+
+        .viewer-content iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+
+        .text-viewer {
+            width: 90%;
+            max-width: 900px;
+            max-height: 90%;
+            overflow: auto;
+            background: #1e1e3a;
+            padding: 20px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            color: #d4d4d4;
+        }
+
+        .unsupported {
+            text-align: center;
+            padding: 40px;
+        }
+
+        .unsupported i {
+            font-size: 4em;
+            color: #555;
+            margin-bottom: 20px;
+        }
+
+        .unsupported h3 {
+            color: #aaa;
+            margin-bottom: 10px;
+        }
+
+        .unsupported p {
+            color: #777;
+            font-size: 14px;
+        }
+
+        .ss-badge {
+            background: #dc3545;
+            color: white;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-size: 11px;
+            font-weight: 600;
+            margin-left: 8px;
+        }
+
+        /* --- Watermark Overlay --- */
+        .watermark-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 90;
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .watermark-grid {
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 40px 60px;
+            transform: rotate(-30deg);
+            pointer-events: none;
+        }
+
+        .watermark-grid span {
+            font-size: 22px;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.25);
+            white-space: nowrap;
+            letter-spacing: 4px;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .watermark-center {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: 800;
+            color: rgba(255, 255, 255, 0.20);
+            letter-spacing: 10px;
+            text-transform: uppercase;
+            pointer-events: none;
+            user-select: none;
+            z-index: 91;
+            white-space: nowrap;
+        }
+
+        /* --- Black Screen Overlay --- */
+        #ss-block-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: #000;
+            z-index: 99999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: #dc3545;
+            font-size: 18px;
+            font-weight: 700;
+            text-align: center;
+        }
+
+        #ss-block-overlay i {
+            font-size: 4em;
+            margin-bottom: 15px;
+        }
+
+        #ss-block-overlay p {
+            color: #888;
+            font-size: 13px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+
+<body>
+
+    {% if block_screenshots %}
+    <div id="ss-block-overlay">
+        <i class="fas fa-shield-halved"></i>
+        <span>Screenshots are blocked</span>
+        <p>This content is protected by the sender</p>
+    </div>
+    <style>
+        body {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+    </style>
+    <script>
+        (function () {
+            var ov = document.getElementById('ss-block-overlay');
+            var ht = null;
+            var blockActive = false;
+            function showB() {
+                ov.style.display = 'flex';
+                blockActive = true;
+                clearTimeout(ht);
+                ht = setTimeout(function () { ov.style.display = 'none'; blockActive = false; }, 3000);
+            }
+            // Block PrintScreen
+            document.addEventListener('keyup', function (e) {
+                if (e.key === 'PrintScreen') {
+                    showB();
+                    try { navigator.clipboard.writeText(''); } catch (x) { }
+                }
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'PrintScreen') {
+                    e.preventDefault();
+                    showB();
+                }
+                // Block Win+Shift+S (Snipping Tool)
+                if ((e.metaKey || e.key === 'Meta') && e.shiftKey && (e.key === 's' || e.key === 'S')) {
+                    e.preventDefault();
+                    showB();
+                }
+                // Block Ctrl+Shift+S
+                if (e.ctrlKey && e.shiftKey && (e.key === 's' || e.key === 'S')) {
+                    e.preventDefault();
+                    showB();
+                }
+                // Block Ctrl+P
+                if (e.ctrlKey && (e.key === 'p' || e.key === 'P')) {
+                    e.preventDefault();
+                    showB();
+                }
+            });
+            // Right click
+            document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+            // Tab switch / minimize - show overlay immediately
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) {
+                    ov.style.display = 'flex';
+                    blockActive = true;
+                } else {
+                    clearTimeout(ht);
+                    ht = setTimeout(function () { ov.style.display = 'none'; blockActive = false; }, 1500);
+                }
+            });
+            // Window blur - catches Win+Shift+S since it steals focus
+            window.addEventListener('blur', function () {
+                ov.style.display = 'flex';
+                blockActive = true;
+            });
+            window.addEventListener('focus', function () {
+                clearTimeout(ht);
+                ht = setTimeout(function () { ov.style.display = 'none'; blockActive = false; }, 1000);
+            });
+            // Block drag
+            document.addEventListener('dragstart', function (e) { e.preventDefault(); });
+        })();
+    </script>
+    {% endif %}
+
+    <!-- Top Bar -->
+    <div class="viewer-bar">
+        <span class="file-title">
+            <i class="fas fa-file"></i> {{ file_name }}
+            {% if block_screenshots %}
+            <span class="ss-badge"><i class="fas fa-shield-halved"></i> Protected</span>
+            {% endif %}
+        </span>
+        <div class="bar-actions">
+            {% if file_type == 'text' %}
+            <button class="bar-btn copy" id="copyBtn" onclick="copyText()">
+                <i class="fas fa-copy"></i> Copy
+            </button>
+            {% endif %}
+            <a href="{{ back_url }}" class="bar-btn back">
+                <i class="fas fa-arrow-left"></i> Back to Files
+            </a>
+        </div>
+    </div>
+
+    {% if watermark %}
+    <!-- Large centered watermark -->
+    <div class="watermark-center">SHAREMATE</div>
+    <!-- Repeating diagonal watermark grid covering full page -->
+    <div class="watermark-overlay">
+        <div class="watermark-grid">
+            {% for i in range(120) %}
+            <span>Sharemate</span>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Content Area -->
+    <div class="viewer-content">
+        {% if file_type == 'image' %}
+        <img src="{{ stream_url }}" alt="{{ file_name }}" draggable="false">
+
+        {% elif file_type == 'video' %}
+        <video controls autoplay>
+            <source src="{{ stream_url }}" type="{{ mime_type }}">
+            Your browser does not support video playback.
+        </video>
+
+        {% elif file_type == 'audio' %}
+        <audio controls autoplay>
+            <source src="{{ stream_url }}" type="{{ mime_type }}">
+            Your browser does not support audio playback.
+        </audio>
+
+        {% elif file_type == 'pdf' %}
+        <iframe src="{{ stream_url }}#toolbar=0" type="application/pdf"></iframe>
+
+        {% elif file_type == 'text' %}
+        <div class="text-viewer" id="textContent">Loading...</div>
+        <script>
+            var _loadedText = '';
+            fetch("{{ stream_url }}")
+                .then(r => r.text())
+                .then(t => { _loadedText = t; document.getElementById('textContent').textContent = t; })
+                .catch(() => { document.getElementById('textContent').textContent = 'Error loading file.'; });
+
+            function copyText() {
+                if (!_loadedText) { return; }
+                const btn = document.getElementById('copyBtn');
+                navigator.clipboard.writeText(_loadedText).then(() => {
+                    btn.innerHTML = '<i class="fas fa-check"></i> Copied!';
+                    btn.classList.add('copied');
+                    setTimeout(() => { btn.innerHTML = '<i class="fas fa-copy"></i> Copy'; btn.classList.remove('copied'); }, 2000);
+                }).catch(() => {
+                    // Fallback: select all in div
+                    const el = document.getElementById('textContent');
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    window.getSelection().removeAllRanges();
+                    window.getSelection().addRange(range);
+                });
+            }
+        </script>
+
+        {% elif file_type == 'office' %}
+        <iframe style="width:100%;height:100%;"
+            src="https://docs.google.com/gview?url={{ stream_url_absolute }}&embedded=true" frameborder="0">
+        </iframe>
+
+        {% else %}
+        <div class="unsupported">
+            <i class="fas fa-file-circle-question"></i>
+            <h3>Preview not available</h3>
+            <p>This file type ({{ mime_type }}) cannot be previewed in the browser.</p>
+            <p style="margin-top: 15px; color: #999;">File: {{ file_name }}</p>
+        </div>
+        {% endif %}
+    </div>
+
+</body>
+
+</html>

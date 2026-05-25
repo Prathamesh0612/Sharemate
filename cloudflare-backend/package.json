@@ -1,0 +1,14 @@
+{
+  "name": "sharemate-cloudflare-backend",
+  "version": "1.0.0",
+  "description": "Sharemate Cloudflare Worker — Multi-account distributed R2 storage with client-side encryption",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute sharemate-db --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.94.0"
+  }
+}

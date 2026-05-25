@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Receive Files</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- Same font -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* ===== SAME THEME AS UPLOAD ===== */
+        body,
+        html {
+            height: 100%;
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Poppins', sans-serif;
+
+            background-image: url("{{ url_for('static', filename='images/upload1.jpg') }}");
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+        }
+
+        .form-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 80vh;
+            width: 100%;
+        }
+
+        .upload-form {
+            background-color: rgba(255, 255, 255, 0.95);
+            padding: 40px 50px;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+            max-width: 700px;
+            width: 90%;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-sizing: border-box;
+        }
+
+        .upload-form h2 {
+            color: #333;
+            font-size: 28px;
+            margin-bottom: 25px;
+            font-weight: 600;
+            text-align: center;
+        }
+
+        /* ===== FILE CARD ===== */
+        .file-card {
+            border: 1px solid rgba(0, 0, 0, 0.08);
+            border-radius: 10px;
+            padding: 18px 20px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.8);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .file-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+            background: #ffffff;
+        }
+
+        .file-info {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .file-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: #333;
+        }
+
+        .file-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        select {
+            padding: 8px;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+            font-family: 'Poppins', sans-serif;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background-color: #4caf50;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.08);
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(76, 175, 80, 0.2);
+            background-color: #43a047;
+        }
+
+        button:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Mobile */
+        @media (max-width: 600px) {
+            .upload-form {
+                padding: 20px;
+            }
+
+            .file-card {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+            }
+
+            .file-actions {
+                width: 100%;
+                justify-content: space-between;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    {% if block_screenshots %}
+    <div id="ss-block-overlay"
+        style="position:fixed;top:0;left:0;right:0;bottom:0;background:#000;z-index:99999;display:none;align-items:center;justify-content:center;flex-direction:column;color:#dc3545;font-size:18px;font-weight:700;text-align:center;">
+        <span style="font-size:3em;margin-bottom:12px;">🛡️</span>
+        <span>Screenshots are blocked</span>
+        <p style="color:#888;font-size:13px;margin-top:8px;">This content is protected by the sender</p>
+    </div>
+    <style>
+        body {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+    </style>
+    <script>
+        (function () {
+            var ov = document.getElementById('ss-block-overlay');
+            var ht = null;
+            function showB() {
+                ov.style.display = 'flex';
+                clearTimeout(ht);
+                ht = setTimeout(function () { ov.style.display = 'none'; }, 3000);
+            }
+            document.addEventListener('keyup', function (e) {
+                if (e.key === 'PrintScreen') { showB(); try { navigator.clipboard.writeText(''); } catch (x) { } }
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'PrintScreen') { showB(); }
+                if (e.ctrlKey && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); showB(); }
+                if (e.ctrlKey && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); showB(); }
+                if (e.metaKey && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); showB(); }
+            });
+            document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) { ov.style.display = 'flex'; }
+                else { setTimeout(function () { ov.style.display = 'none'; }, 1500); }
+            });
+            window.addEventListener('blur', function () { ov.style.display = 'flex'; });
+            window.addEventListener('focus', function () { setTimeout(function () { ov.style.display = 'none'; }, 1000); });
+            document.addEventListener('dragstart', function (e) { e.preventDefault(); });
+        })();
+    </script>
+    {% endif %}
+
+    <div class="form-container">
+        <div class="upload-form">
+            <h2>Available Files</h2>
+
+            {% for f in files %}
+            <div class="file-card" {% if f.downloads is defined and f.downloads>= max_downloads %}style="opacity:
+                0.5;"{% endif %}>
+                <div class="file-info">
+                    <span class="file-name">{{ f.file_name }}</span>
+                    {% if f.downloads is defined and f.downloads >= max_downloads %}
+                    <span style="color: #dc3545; font-size: 12px; font-weight: 600;">✗ Limit Reached</span>
+                    {% endif %}
+                </div>
+
+                <div class="file-actions">
+                    {% if f.downloads is not defined or f.downloads < max_downloads %} <a
+                        href="{{ url_for('upload_bp.view_file_route', file_id=f.file_id) }}"
+                        style="padding: 6px 14px; background: #17a2b8; color: white; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 13px; margin-right: 6px;">
+                        View
+                        </a>
+                        {% if view_option != 'open' %}
+                        <form method="get" action="{{ url_for('upload_bp.download_single_file', file_id=f.file_id) }}"
+                            style="display: inline;">
+                            <input type="hidden" name="view" value="download">
+                            <button type="submit" style="padding: 6px 14px; font-size: 13px;">Download</button>
+                        </form>
+                        {% endif %}
+                        {% else %}
+                        <span style="color: #999; font-weight: 600;">Limit Reached</span>
+                        {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+
+            <div style="text-align: center; margin-top: 20px;">
+                <a href="{{ url_for('upload_bp.receive_file_route') }}"
+                    style="display: inline-block; padding: 10px 25px; background: #6c757d; color: white; text-decoration: none; border-radius: 5px; font-weight: 600; font-size: 14px;">←
+                    Back to Receive</a>
+            </div>
+
+        </div>
+    </div>
+
+</body>
+
+</html>

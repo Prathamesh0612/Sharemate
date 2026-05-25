@@ -1,0 +1,62 @@
+name = "sharemate-backend"
+main = "src/index.js"
+compatibility_date = "2024-01-01"
+
+# ============================================================
+# D1 DATABASE BINDING
+# Create with: npx wrangler d1 create sharemate-db
+# Then paste the database_id below.
+# ============================================================
+[[d1_databases]]
+binding = "DB"
+database_name = "sharemate-db"
+database_id = "04fafbe0-ece3-456b-b6cd-97c813b338d6"
+
+# ============================================================
+# CRON TRIGGER — Runs daily cleanup at 3:00 AM UTC
+# ============================================================
+[triggers]
+crons = ["0 * * * *"]
+
+# ============================================================
+# ENVIRONMENT VARIABLES (non-secret — safe to commit)
+# ============================================================
+[vars]
+# Secret admin panel password — change this!
+ADMIN_SECRET = "SM_ADMIN_f4b7c2d9e0a1b3c5e6f8d9a0b2c4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d"
+
+# Your Cloudflare Worker URL (fill in after first deploy)
+WORKER_URL = "https://sharemate-backend.noreply-sharemate.workers.dev"
+
+# Your Vercel frontend URL (for CORS)
+FRONTEND_URL = "https://sharemate.vercel.app"
+
+# Sender email address (must be verified in Resend or Brevo)
+FROM_EMAIL = "ShareMate <no.reply@sharemate.live>"
+
+# ============================================================
+# SECRETS — Set these with `npx wrangler secret put SECRET_NAME`
+# NEVER put real values here — this file is committed to Git!
+# ============================================================
+# Required secrets to set:
+#
+#   npx wrangler secret put OTP_SECRET
+#   → A long random string used to hash OTPs (make up anything long)
+#   → e.g. "xK9mP2vR7qL4nJ8wC5tA3bE6uN1dF0sY"
+#
+#   npx wrangler secret put RATE_LIMIT_SALT
+#   → A long random string used to hash IP addresses (for rate limiting)
+#   → e.g. "hQ7mN3pX8kL2rV5wA9tB4cD6yE0fG1iJ"
+#
+#   npx wrangler secret put BREVO_API_KEY
+#   → From https://brevo.com → SMTP & API → API Keys (free: 300/day) ← PRIMARY
+#   → Format: "xkeysib-XXXXXXXXXXXXXXXXXXXXXXXX"
+#
+#   npx wrangler secret put RESEND_API_KEY  (optional fallback)
+#   → From https://resend.com → API Keys (free: 3000 emails/month) ← FALLBACK
+#   → Format: "re_XXXXXXXXXXXXXXXXXXXXXXXX"
+#
+# ============================================================
+# FOR LOCAL DEV ONLY: create a .dev.vars file (never commit it)
+# The .dev.vars file is already in .gitignore
+# ============================================================

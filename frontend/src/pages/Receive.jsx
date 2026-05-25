@@ -1,0 +1,912 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import {
+    Mail, Send, Hash, Plug, CheckCircle, RefreshCcw, Download,
+    Loader2, AlertCircle, X, FileIcon, Eye, Lock, Shield, Droplets, ArrowLeft
+} from 'lucide-react';
+
+import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash } from '../cf-api';
+import AdGate from '../components/AdGate';
+import AdsterraBanner from '../components/AdsterraBanner';
+
+
+const tabs = [
+    { id: 'email',    icon: <Mail size={15} />,  label: 'Email'    },
+    { id: 'pin',      icon: <Hash size={15} />,  label: 'PIN'      },
+    { id: 'telegram', icon: <Send size={15} />,  label: 'Telegram' },
+    { id: 'connect',  icon: <Plug size={15} />,  label: 'Connect'  },
+];
+
+// ── DRM Viewer Modal ──────────────────────────────────────────────────────────
+const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCount, onClose }) => {
+    const containerRef = useRef(null);
+
+    // Inject CSS-level screenshot deterrents and hide app UI
+    useEffect(() => {
+        const style = document.createElement('style');
+        style.id = '__drm-viewer-shell-hide';
+        // Hide Header and Footer strictly while viewer is open
+        // Also add blur-on-blur and block selections
+        style.textContent = `
+            header, footer, nav, .decorative-element { display: none !important; }
+            body { overflow: hidden !important; }
+            .drm-blur-protected { transition: filter 0.3s ease, opacity 0.3s ease; }
+            .window-blurred .drm-blur-protected { filter: blur(60px) brightness(0.1) !important; opacity: 0 !important; }
+            .window-blurred .drm-protection-overlay { display: flex !important; }
+        `;
+        document.head.appendChild(style);
+
+        // Window focus/blur protection
+        const onBlur  = () => document.body.classList.add('window-blurred');
+        const onFocus = () => document.body.classList.remove('window-blurred');
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('focus', onFocus);
+
+        // Block context & keyboard
+        const noCtx = (e) => e.preventDefault();
+        const noKey = (e) => {
+            if (
+                (e.ctrlKey || e.metaKey) && ['p','P','s','S','a','A','c','C'].includes(e.key)
+            ) { e.preventDefault(); e.stopPropagation(); return false; }
+            if (e.key === 'PrintScreen') { 
+                e.preventDefault(); 
+                alert("Screenshots are blocked for this protected session.");
+                return false; 
+            }
+        };
+
+        if (blockScreenshots) {
+            document.addEventListener('contextmenu', noCtx);
+            document.addEventListener('keydown', noKey);
+        }
+
+        return () => {
+            document.getElementById('__drm-viewer-shell-hide')?.remove();
+            document.body.classList.remove('window-blurred');
+            window.removeEventListener('blur', onBlur);
+            window.removeEventListener('focus', onFocus);
+            document.removeEventListener('contextmenu', noCtx);
+            document.removeEventListener('keydown', noKey);
+        };
+    }, [blockScreenshots]);
+
+    const mimeGuess = (() => {
+        const ext = fileName.split('.').pop().toLowerCase();
+        const map = {
+            pdf: 'application/pdf',
+            png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+            webp: 'image/webp', svg: 'image/svg+xml',
+            mp4: 'video/mp4', webm: 'video/webm', ogg: 'video/ogg',
+            mp3: 'audio/mpeg', wav: 'audio/wav',
+            txt: 'text/plain',
+        };
+        return map[ext] || 'application/octet-stream';
+    })();
+
+    const isImage  = mimeGuess.startsWith('image/');
+    const isVideo  = mimeGuess.startsWith('video/');
+    const isAudio  = mimeGuess.startsWith('audio/');
+    const isPdf    = mimeGuess === 'application/pdf';
+    const isText   = mimeGuess === 'text/plain';
+
+    return (
+        <div className="fixed inset-0 z-[99999] bg-[#060811] flex flex-col items-stretch overflow-hidden">
+            {/* DRM Protection Overlay (Only shown when window blurred) */}
+            <div className="drm-protection-overlay fixed inset-0 z-[100000] hidden flex-col items-center justify-center bg-black/90 backdrop-blur-3xl text-center p-10">
+                <Lock size={48} className="text-indigo-400 mb-6" />
+                <h3 className="text-2xl font-bold text-white mb-2">Protected Session</h3>
+                <p className="text-gray-400 max-w-sm">Content is hidden to protect digital rights. Returns when you focus memory back to this tab.</p>
+            </div>
+
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-black/80 backdrop-blur-md flex-shrink-0 relative z-10">
+                <div className="flex items-center gap-5">
+                    <div className="flex flex-col">
+                        <div className="flex items-center gap-2">
+                            <Shield size={14} className="text-indigo-400" />
+                            <span className="text-sm font-bold text-white truncate max-w-[200px] sm:max-w-md">{fileName}</span>
+                            {blockScreenshots && (
+                                <span className="text-[8px] bg-red-500/20 border border-red-500/40 text-red-500 px-2 py-0.5 rounded-full font-black uppercase tracking-widest ml-1 shadow-[0_0_10px_rgba(239,68,68,0.2)]">
+                                    DRM Active
+                                </span>
+                            )}
+                        </div>
+                        <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mt-1">
+                             Session Access: {remainingCount} left
+                        </p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-4">
+                    <button
+                        onClick={onClose}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition-all text-xs font-bold uppercase tracking-widest"
+                    >
+                        <ArrowLeft size={14} /> Back
+                    </button>
+                    <button
+                        onClick={onClose}
+                        className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-white/10 transition-all"
+                    ><X size={18} /></button>
+                </div>
+            </div>
+
+            {/* Viewer area */}
+            <div
+                ref={containerRef}
+                className="relative flex-1 overflow-auto flex items-center justify-center drm-blur-protected"
+                style={blockScreenshots ? { WebkitUserSelect: 'none', userSelect: 'none' } : {}}
+            >
+                {/* Watermark overlay */}
+                {watermarkText && (
+                    <div
+                        className="absolute inset-0 z-10 pointer-events-none overflow-hidden"
+                        aria-hidden="true"
+                    >
+                        {Array.from({ length: 20 }).map((_, i) => (
+                            <span
+                                key={i}
+                                className="absolute text-white/10 font-bold text-sm select-none"
+                                style={{
+                                    top: `${(i % 5) * 22 + 3}%`,
+                                    left: `${Math.floor(i / 5) * 26 + 2}%`,
+                                    transform: 'rotate(-35deg)',
+                                    whiteSpace: 'nowrap',
+                                    fontSize: '13px',
+                                    letterSpacing: '2px',
+                                }}
+                            >
+                                {watermarkText}
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                {/* DRM: show content */}
+                {isImage && (
+                    <img
+                        src={url}
+                        alt={fileName}
+                        className="max-w-full max-h-full object-contain"
+                        draggable="false"
+                        onContextMenu={(e) => blockScreenshots && e.preventDefault()}
+                    />
+                )}
+                {isVideo && (
+                    <video
+                        src={url}
+                        controls
+                        controlsList="nodownload"
+                        disablePictureInPicture
+                        className="max-w-full max-h-[80vh]"
+                        onContextMenu={(e) => blockScreenshots && e.preventDefault()}
+                    />
+                )}
+                {isAudio && (
+                    <div className="flex flex-col items-center gap-4 p-8">
+                        <div className="w-20 h-20 rounded-2xl bg-indigo-500/20 flex items-center justify-center">
+                            <FileIcon size={36} className="text-indigo-400" />
+                        </div>
+                        <p className="text-white font-semibold">{fileName}</p>
+                        <audio src={url} controls controlsList="nodownload" className="w-64" />
+                    </div>
+                )}
+                {isPdf && (
+                    <object
+                        data={url}
+                        type="application/pdf"
+                        className="w-full h-full border-none"
+                        title={fileName}
+                        aria-label={fileName}
+                    >
+                        <div className="flex flex-col items-center gap-4 p-8 text-center">
+                            <FileIcon size={48} className="text-indigo-400" />
+                            <p className="text-white font-semibold">{fileName}</p>
+                            <p className="text-gray-400 text-sm">
+                                Your browser cannot render this PDF inline.
+                            </p>
+                            <p className="text-gray-600 text-xs">
+                                (This is a view-only session — downloading is disabled)
+                            </p>
+                        </div>
+                    </object>
+                )}
+                {isText && <TextViewer url={url} blockScreenshots={blockScreenshots} />}
+                {!isImage && !isVideo && !isAudio && !isPdf && !isText && (
+                    <div className="text-center p-8 space-y-3">
+                        <FileIcon size={48} className="text-gray-500 mx-auto" />
+                        <p className="text-gray-400 text-sm">Preview not available for this file type.</p>
+                        <p className="text-gray-600 text-xs">{fileName}</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+// ── Text file viewer helper ───────────────────────────────────────────────────
+const TextViewer = ({ url, blockScreenshots }) => {
+    const [text, setText] = useState('');
+    const [loading, setLoading] = useState(true);
+    useEffect(() => {
+        fetch(url).then(r => r.text()).then(t => { setText(t); setLoading(false); }).catch(() => setLoading(false));
+    }, [url]);
+    if (loading) return <Loader2 size={28} className="animate-spin text-indigo-400" />;
+    return (
+        <pre
+            className="max-w-3xl w-full p-6 text-sm text-gray-200 whitespace-pre-wrap font-mono bg-black/40 rounded-2xl m-4 overflow-auto"
+            style={blockScreenshots ? { WebkitUserSelect: 'none', userSelect: 'none' } : {}}
+        >{text}</pre>
+    );
+};
+
+// ── Main Receive Component ────────────────────────────────────────────────────
+const Receive = () => {
+    const [searchParams] = useSearchParams();
+    const navigate = useNavigate();
+    const [activeTab, setActiveTab] = useState('email');
+
+    useEffect(() => {
+        document.title = "Receive & Download Files | ShareMate";
+    }, []);
+    // ── Email tab ──────────────────────────────────────────────────────────────
+    const [senderEmail,     setSenderEmail]     = useState('');
+    const [otp,             setOtp]             = useState('');
+    const [isValidated,     setIsValidated]     = useState(false);
+    const [loading,         setLoading]         = useState(false);
+    const [error,           setError]           = useState('');
+    const [successMsg,      setSuccessMsg]       = useState('');
+    const [files,           setFiles]           = useState([]);
+    const [viewMode,        setViewMode]        = useState('download');  // 'download' | 'open'
+    const [maxDownloads]    = useState(3);
+    const [blockScreenshots, setBlockScreenshots] = useState(false);
+    const [watermarkEnabled, setWatermarkEnabled] = useState(false);
+    const [accessCounts,    setAccessCounts]    = useState({});  // unified: view + download
+    const [fileErrors,      setFileErrors]      = useState({});
+    const [activeFileId,    setActiveFileId]    = useState(null);   // currently loading
+    const [isBulkActive,    setIsBulkActive]    = useState(false);
+
+    // ── DRM Viewer State ──────────────────────────────────────────────────────
+    const [viewerOpen,      setViewerOpen]      = useState(false);
+    const [viewerUrl,       setViewerUrl]       = useState('');
+    const [viewerFile,      setViewerFile]      = useState(null);
+
+    // ── PIN tab ────────────────────────────────────────────────────────────────
+    const [pinCode, setPinCode] = useState('');
+
+    // ── Resend OTP ─────────────────────────────────────────────────────────────
+    const [resendLoading, setResendLoading] = useState(false);
+    const [resendMsg,     setResendMsg]     = useState('');
+
+    // ── Connect tab ──
+    const [connectPin, setConnectPin] = useState('');
+
+    // Ad-Gate (Ad-Wall) states
+    const [adGateOpen, setAdGateOpen] = useState(false);
+    const [adGateAction, setAdGateAction] = useState(''); // 'validate' | 'pin'
+
+    // ── Form helpers ───────────────────────────────────────────────────────────
+    const resetForm = () => {
+        setSenderEmail(''); setOtp(''); setIsValidated(false); setError('');
+        setSuccessMsg(''); setPinCode(''); setResendMsg('');
+        setFiles([]); setAccessCounts({}); setFileErrors({}); setActiveFileId(null);
+        setViewerOpen(false); setViewerUrl(''); setViewerFile(null);
+        setBlockScreenshots(false); setWatermarkEnabled(false);
+    };
+
+    // Watermark text: use email if available, else generic
+    const watermarkText = watermarkEnabled
+        ? (senderEmail ? `${senderEmail} • Confidential` : 'Confidential • Sharemate')
+        : null;
+
+    // Anti-screenshot: inject CSS into main doc when viewing
+    const applyDrmToDocument = useCallback((enable) => {
+        const existing = document.getElementById('__page-drm');
+        if (enable) {
+            if (existing) return;
+            const s = document.createElement('style');
+            s.id = '__page-drm';
+            s.textContent = `
+                * { -webkit-user-select: none !important; user-select: none !important; }
+            `;
+            document.head.appendChild(s);
+        } else {
+            existing?.remove();
+        }
+    }, []);
+
+    useEffect(() => {
+        if (blockScreenshots && isValidated) {
+            applyDrmToDocument(true);
+            const noCtx = (e) => e.preventDefault();
+            const noKey = (e) => {
+                if ((e.ctrlKey || e.metaKey) && ['p','P','s','S','c','C','a','A'].includes(e.key)) {
+                    e.preventDefault(); return false;
+                }
+                if (e.key === 'PrintScreen') { e.preventDefault(); return false; }
+            };
+            document.addEventListener('contextmenu', noCtx);
+            document.addEventListener('keydown', noKey);
+            return () => {
+                applyDrmToDocument(false);
+                document.removeEventListener('contextmenu', noCtx);
+                document.removeEventListener('keydown', noKey);
+            };
+        } else {
+            applyDrmToDocument(false);
+        }
+    }, [blockScreenshots, isValidated, applyDrmToDocument]);
+
+    // Parse URL parameters and hash for client-side encrypted retrieval
+    useEffect(() => {
+        const pinParam = searchParams.get('pin');
+        const idParam = searchParams.get('id');
+        const modeParam = searchParams.get('mode');
+        const emailParam = searchParams.get('email');
+        if (pinParam) {
+            setPinCode(pinParam);
+            if (modeParam && (modeParam === 'email' || modeParam.split(',').includes('email'))) {
+                setActiveTab('email');
+            } else {
+                setActiveTab('pin');
+                // Automatically run PIN decryption on page load
+                handlePinReceiveAuto(pinParam);
+            }
+        } else if (idParam) {
+            setPinCode(idParam);
+            setActiveTab('email');
+        }
+
+        if (emailParam) {
+            setSenderEmail(emailParam);
+        }
+    }, [searchParams]);
+
+    const handlePinReceiveAuto = async (pinVal) => {
+        setLoading(true); setError('');
+        const keyFromHash = getKeyFromUrlHash() || '';
+        try {
+            const result = await cfReceive(pinVal, keyFromHash, (percent, stage) => {
+                setSuccessMsg(`Status: ${stage} (${percent}%)`);
+            });
+
+            setIsValidated(true);
+            setViewMode(result.viewOption);
+            setBlockScreenshots(result.blockScreenshots);
+            setWatermarkEnabled(result.watermark);
+
+            if (result.type === 'text') {
+                setFiles([{
+                    file_id: 'text',
+                    file_name: result.filename,
+                    size: result.text.length,
+                    isText: true,
+                    textContent: result.text,
+                    downloads: 0
+                }]);
+                setSuccessMsg('Text content decrypted successfully!');
+            } else {
+                setFiles([{
+                    file_id: 'file',
+                    file_name: result.filename,
+                    size: 0,
+                    downloads: 0
+                }]);
+                
+                if (result.viewOption === 'open') {
+                    setViewerUrl(result.blobUrl);
+                    setViewerFile({ file_id: 'file', file_name: result.filename });
+                    setViewerOpen(true);
+                }
+                setSuccessMsg('File verified and unlocked!');
+            }
+        } catch (err) {
+            setError(err.message || 'Verification failed. The link may be expired or deleted.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleValidate = async (force = false) => {
+        const isForced = force === true;
+        if (!senderEmail.trim()) { setError("Please enter the sender's email."); return; }
+        if (!otp.trim()) { setError('Please enter the OTP.'); return; }
+
+        // Trigger Ad-Gate (Ad-Wall) first if not forced strictly
+        if (!isForced && !isValidated) {
+            setAdGateAction('validate');
+            setAdGateOpen(true);
+            return;
+        }
+
+        setLoading(true); setError('');
+        
+        const keyFromHash = getKeyFromUrlHash() || '';
+        const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
+        if (!pinVal) {
+            setError('Invalid link. Missing file identifier parameter.');
+            setLoading(false);
+            return;
+        }
+
+        try {
+            const result = await cfValidateOtp(pinVal, senderEmail.trim(), otp.trim(), keyFromHash, (percent, stage) => {
+                setSuccessMsg(`Status: ${stage} (${percent}%)`);
+            });
+
+            setIsValidated(true);
+            setViewMode(result.viewOption);
+            setBlockScreenshots(result.blockScreenshots);
+            setWatermarkEnabled(result.watermark);
+
+            if (result.type === 'text') {
+                setFiles([{
+                    file_id: 'text',
+                    file_name: result.filename,
+                    size: result.text.length,
+                    isText: true,
+                    textContent: result.text,
+                    downloads: 0
+                }]);
+                setSuccessMsg('Text content decrypted successfully!');
+            } else {
+                setFiles([{
+                    file_id: 'file',
+                    file_name: result.filename,
+                    size: 0,
+                    downloads: 0
+                }]);
+                
+                if (result.viewOption === 'open') {
+                    setViewerUrl(result.blobUrl);
+                    setViewerFile({ file_id: 'file', file_name: result.filename });
+                    setViewerOpen(true);
+                }
+                setSuccessMsg('Identity verified! File unlocked.');
+            }
+        } catch (err) {
+            setError(err.message || 'OTP validation failed. Please check the email and OTP.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleAccess = async () => {
+        if (viewMode === 'open' && viewerUrl) {
+            setViewerOpen(true);
+            return;
+        }
+        
+        if (activeTab === 'pin') {
+            await handlePinReceive();
+        } else {
+            await handleValidate();
+        }
+    };
+
+    const handleDownloadAll = async () => {
+        if (files.length === 0 || isBulkActive) return;
+        setIsBulkActive(true);
+        setError('');
+        for (const file of files) {
+            await handleAccess(file);
+        }
+        setIsBulkActive(false);
+    };
+
+    const handleResend = async () => {
+        if (!senderEmail.trim()) { setError("Please enter the sender's email first."); return; }
+        setResendLoading(true); setResendMsg(''); setError('');
+        
+        const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
+        if (!pinVal) {
+            setError('Invalid link. Missing file identifier parameter.');
+            setResendLoading(false);
+            return;
+        }
+
+        const keyFromHash = getKeyFromUrlHash() || '';
+        const idParam = searchParams.get('id') ? `id=${searchParams.get('id')}` : `pin=${pinVal}`;
+        const shareUrl = `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}`;
+
+        try {
+            const result = await cfResendOtp(pinVal, senderEmail.trim(), shareUrl);
+            setResendMsg(result.success ? 'New OTP sent successfully!' : result.message || 'Failed to resend OTP.');
+        } catch (err) {
+            setResendMsg(err.message || 'Network error.');
+        } finally {
+            setResendLoading(false);
+        }
+    };
+
+    const handlePinReceive = async (force = false) => {
+        const isForced = force === true;
+        if (!pinCode.trim()) { setError('Please enter the PIN code.'); return; }
+        
+        // Trigger Ad-Gate (Ad-Wall) first if not forced strictly
+        if (!isForced && !isValidated) {
+            setAdGateAction('pin');
+            setAdGateOpen(true);
+            return;
+        }
+
+        await handlePinReceiveAuto(pinCode.trim());
+    };
+
+    // ── File List Renderer ─────────────────────────────────────────────────────
+    const renderFileList = (colorScheme = 'indigo') => {
+        const colors = {
+            indigo: { badge: 'bg-[#3b5af2]/20 text-[#60a5fa]', btnHover: 'hover:bg-[#3b5af2]/40', btnActive: 'bg-[#3b5af2]/20 text-[#60a5fa]', dlAll: 'bg-[#3b5af2] hover:bg-[#3b5af2]/80 shadow-[#3b5af2]/20' },
+            emerald: { badge: 'bg-emerald-500/20 text-emerald-400', btnHover: 'hover:bg-emerald-500/40', btnActive: 'bg-emerald-500/20 text-emerald-400', dlAll: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/20' },
+        }[colorScheme];
+
+        return (
+            <div className="space-y-3 mt-6">
+                {/* Header bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-indigo-500/5 border border-indigo-500/10 mb-2">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400"><CheckCircle size={18} /></div>
+                        <div>
+                            <span className="block text-xs text-white font-bold leading-none">Access Granted</span>
+                            <span className="text-[10px] text-gray-500 uppercase font-black tracking-widest mt-1">
+                                {viewMode === 'open' ? 'View-Only Mode' : 'Download Mode'}
+                                {blockScreenshots && ' • 🔒 Screenshot Blocked'}
+                                {watermarkEnabled && ' • 💧 Watermarked'}
+                            </span>
+                        </div>
+                    </div>
+                    {files.length > 1 && viewMode !== 'open' && (
+                        <button
+                            onClick={handleDownloadAll}
+                            disabled={isBulkActive}
+                            className={`flex items-center justify-center gap-2 px-4 py-2 text-[11px] font-black uppercase tracking-widest ${colors.dlAll} text-white rounded-xl shadow-lg transition-all active:scale-[0.98] disabled:opacity-50`}
+                        >
+                            {isBulkActive ? <><Loader2 size={13} className="animate-spin" /> Batch Active</> : <><Download size={13} /> Download All</>}
+                        </button>
+                    )}
+                </div>
+
+                {/* Info bar */}
+                <div className="flex items-center justify-between px-1 mb-1">
+                    <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">
+                        {files.length > 1 ? 'Files' : 'Unlocked File'}
+                    </span>
+                    <span className="text-[10px] text-gray-600 font-bold uppercase">
+                        Max {maxDownloads} {viewMode === 'open' ? 'Views' : 'Downloads'}
+                    </span>
+                </div>
+
+                {/* File rows */}
+                <div className="space-y-2">
+                    {files.map((file, idx) => {
+                        const localCount  = accessCounts[file.file_id] || 0;
+                        const remaining   = Math.max(0, maxDownloads - (file.downloads + localCount));
+                        const isExhausted = remaining === 0;
+                        const fileError   = fileErrors[file.file_id];
+                        const isDling     = activeFileId === file.file_id;
+                        const isDownload  = viewMode !== 'open';
+
+                        return (
+                            <div key={idx} className="rounded-2xl bg-white/5 border border-white/10 hover:border-white/20 transition-all overflow-hidden">
+                                <div className="flex items-center justify-between p-3">
+                                    <div className="flex items-center gap-3 overflow-hidden">
+                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isExhausted ? 'bg-red-500/10 text-red-400' : colors.badge}`}>
+                                            <FileIcon size={16} />
+                                        </div>
+                                        <div className="overflow-hidden">
+                                            <p className="text-sm text-gray-200 truncate font-medium">{file.file_name}</p>
+                                            <p className="text-[10px] text-gray-500">
+                                                {(file.size / 1024 / 1024).toFixed(2)} MB {' • '}
+                                                {isExhausted
+                                                    ? <span className="text-red-400 font-semibold">Limit reached</span>
+                                                    : <span className="text-emerald-400">{remaining} {isDownload ? 'download' : 'view'}{remaining !== 1 ? 's' : ''} left</span>}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={() => handleAccess(file)}
+                                        disabled={isExhausted || isDling}
+                                        className={`p-2 rounded-lg transition-all flex-shrink-0 ${isExhausted ? 'bg-red-500/10 text-red-400 cursor-not-allowed' : isDling ? `${colors.btnActive}` : `bg-white/5 text-gray-400 hover:text-white ${colors.btnHover}`}`}
+                                    >
+                                        {isDling ? <Loader2 size={16} className="animate-spin" /> : isDownload ? <Download size={16} /> : <Eye size={16} />}
+                                    </button>
+                                </div>
+                                {fileError && (
+                                    <div className="flex items-center gap-2 px-3 py-2 bg-red-500/10 border-t border-red-500/20">
+                                        <AlertCircle size={12} className="text-red-400 flex-shrink-0" />
+                                        <p className="text-[11px] text-red-300">{fileError}</p>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+
+                <button onClick={resetForm} className="w-full py-2.5 mt-2 rounded-xl text-xs text-gray-500 hover:text-gray-300 bg-white/5 transition-all">
+                    Done / Start Over
+                </button>
+            </div>
+        );
+    };
+
+    // ── MAIN RECEIVE FORM ──────────────────────────────────────────────────────
+    return (
+        <>
+            {/* DRM Viewer Modal */}
+                {viewerOpen && viewerFile && (
+                    <div
+                        key="drm-viewer"
+                    >
+                        <DrmViewer
+                            url={viewerUrl}
+                            fileName={viewerFile.file_name}
+                            watermarkText={watermarkText}
+                            blockScreenshots={blockScreenshots}
+                            remainingCount={Math.max(0, maxDownloads - (viewerFile.downloads + (accessCounts[viewerFile.file_id] || 0)))}
+                            onClose={() => {
+                                setViewerOpen(false);
+                                URL.revokeObjectURL(viewerUrl);
+                                setViewerUrl('');
+                                setViewerFile(null);
+                            }}
+                        />
+                    </div>
+                )}
+            <div className="relative min-h-screen flex flex-col items-center justify-start gap-6 px-4 sm:px-6 pt-24 pb-20">
+
+                {/* Page Header - Unified H1 for SEO */}
+                <div className="w-full max-w-5xl">
+                    <h1 className="text-2xl lg:text-3xl font-bold text-white uppercase tracking-tight" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>
+                        Securely Receive Files
+                    </h1>
+                    <p className="text-sm text-gray-400 mt-1 lg:max-w-sm">
+                        Enter your OTP or PIN code to verify and download.
+                    </p>
+                </div>
+
+                <div className="w-full max-w-5xl flex flex-col lg:flex-row items-start gap-6">
+                    {/* Left Info Panel — desktop only */}
+                    <div
+                        className="hidden lg:flex flex-col gap-5 w-64 flex-shrink-0 mt-4">
+                        <div className="hidden lg:block mb-4">
+                            <div className="text-lg font-bold text-gray-400 uppercase tracking-tighter" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>How to Access</div>
+                        </div>
+                        <div className="glass rounded-2xl p-5 space-y-4">
+                            {[
+                                { step: '01', label: 'Get OTP via email / Telegram' },
+                                { step: '02', label: 'Enter sender details' },
+                                { step: '03', label: 'Validate OTP' },
+                                { step: '04', label: 'Download or view your file' },
+                            ].map((s) => (
+                                <div key={s.step} className="flex items-center gap-3">
+                                    <span className="text-[10px] font-bold text-[#3b5af2] bg-[#3b5af2]/10 border border-[#3b5af2]/30 rounded-full px-2 py-1 font-mono flex-shrink-0">{s.step}</span>
+                                    <span className="text-sm text-gray-300">{s.label}</span>
+                                </div>
+                            ))}
+                        </div>
+                        {/* Security badges */}
+                        <div className="glass rounded-2xl p-4 space-y-2">
+                            <p className="text-[10px] text-gray-500 uppercase font-black tracking-widest mb-1">Security Features</p>
+                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                                <Lock size={11} className="text-indigo-400" /> Download limit enforced
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                                <Shield size={11} className="text-indigo-400" /> Screenshot protection
+                            </div>
+                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                                <Droplets size={11} className="text-indigo-400" /> Watermark support
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Main Form */}
+                    <div
+                        className="glass-glow w-full max-w-2xl rounded-3xl p-5 sm:p-8 relative overflow-hidden flex-1">
+                        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[#3b5af2]/50 to-transparent" />
+
+                        <div className="flex justify-between items-center mb-6">
+                            <div className="flex items-center gap-4">
+                                <button 
+                                    onClick={() => navigate(-1)}
+                                    className="p-2 rounded-xl text-gray-500 hover:text-white hover:bg-white/5 transition-all"
+                                    title="Go Back"
+                                >
+                                    <ArrowLeft size={18} />
+                                </button>
+                                <div>
+                                    <h2 className="text-lg font-bold text-white" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Receive File</h2>
+                                    <p className="text-xs text-gray-500 mt-0.5">Verify your identity to unlock</p>
+                                </div>
+                            </div>
+                            <button onClick={resetForm}
+                                className="text-xs text-gray-500 hover:text-gray-300 transition-colors px-3 py-1.5 rounded-lg hover:bg-white/5">
+                                Clear
+                            </button>
+                        </div>
+
+                        {/* Error */}
+                        {error && (
+                            <div
+                                className="flex items-center gap-2 px-4 py-3 mb-4 rounded-2xl bg-red-500/10 border border-red-500/20">
+                                <AlertCircle size={14} className="text-red-400 flex-shrink-0" />
+                                <p className="text-sm text-red-300">{error}</p>
+                                <button onClick={() => setError('')} className="ml-auto text-red-400 hover:text-red-300"><X size={14} /></button>
+                            </div>
+                        )}
+
+                        {successMsg && !error && (
+                            <div className="flex items-center gap-2 px-4 py-3 mb-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20">
+                                <CheckCircle size={14} className="text-emerald-400 flex-shrink-0" />
+                                <p className="text-sm text-emerald-300">{successMsg}</p>
+                            </div>
+                        )}
+
+                        {/* Tabs */}
+                        <div className="flex gap-1 bg-black/30 backdrop-blur-md rounded-2xl p-1 mb-6 overflow-x-auto">
+                            {tabs.map((tab) => (
+                                <button key={tab.id}
+                                    onClick={() => { setActiveTab(tab.id); setError(''); }}
+                                    className={`flex-1 flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl text-xs font-medium transition-all duration-200 min-w-[60px] ${
+                                        activeTab === tab.id
+                                            ? 'bg-[#3b5af2] text-white shadow-lg shadow-[#3b5af2]/30'
+                                            : 'text-gray-500 hover:text-gray-300'
+                                    }`}>
+                                    {tab.icon}<span>{tab.label}</span>
+                                </button>
+                            ))}
+                        </div>
+
+                        <div key={activeTab}>
+
+                                {activeTab === 'email' && (
+                                    <div className="space-y-4 relative">
+                                        {/* Internal Scanline for high-tech effect */}
+                                        <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#3b5af2]/10 to-transparent pointer-events-none z-0 overflow-hidden rounded-2xl opacity-30" />
+
+                                        <div className="relative z-10">
+                                            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">Your Email Address</label>
+                                            <input type="email" placeholder="you@example.com" className="neo-input"
+                                                value={senderEmail} onChange={(e) => setSenderEmail(e.target.value)} />
+                                        </div>
+                                        
+                                        <div className="relative z-10">
+                                            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">Your OTP</label>
+                                            <input
+                                                type="text" maxLength="8" placeholder="• • • • • •"
+                                                className="neo-input text-center text-xl sm:text-2xl tracking-[0.5em] sm:tracking-[0.7em] font-bold"
+                                                value={otp} onChange={(e) => setOtp(e.target.value)}
+                                                onKeyDown={(e) => e.key === 'Enter' && handleValidate()} />
+                                        </div>
+                                        
+                                        <div
+                                            className="grid grid-cols-2 gap-2 sm:gap-3 pt-1 relative z-10"
+                                        >
+                                            <button
+                                                onClick={handleValidate} disabled={loading}
+                                                className="flex items-center justify-center gap-1.5 py-3 rounded-2xl text-xs sm:text-sm font-medium bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 transition-all disabled:opacity-50">
+                                                {loading ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
+                                                {isValidated ? 'Verified ✓' : 'Validate'}
+                                            </button>
+                                            <button
+                                                onClick={handleResend} disabled={resendLoading}
+                                                className="flex items-center justify-center gap-1.5 py-3 rounded-2xl text-xs sm:text-sm font-medium bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 transition-all disabled:opacity-50">
+                                                {resendLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCcw size={14} />}
+                                                Resend
+                                            </button>
+                                        </div>
+                                        {resendMsg && (
+                                            <p className={`text-xs ${resendMsg.includes('success') ? 'text-emerald-400' : 'text-amber-400'}`}>{resendMsg}</p>
+                                        )}
+                                        {files.length > 0 && renderFileList('indigo')}
+                                        {files.length > 0 && (
+                                            <div className="flex justify-center mt-4">
+                                                <AdsterraBanner
+                                                    adKey="609c4d8886a6f68f948b3b7654f912b6"
+                                                    width={300}
+                                                    height={250}
+                                                    scriptSrc="https://www.highperformanceformat.com/609c4d8886a6f68f948b3b7654f912b6/invoke.js"
+                                                />
+                                            </div>
+                                        )}
+                                        {!isValidated && files.length === 0 && (
+                                            <button
+                                                disabled className="w-full py-3.5 rounded-2xl text-sm font-medium bg-white/5 text-gray-600 cursor-not-allowed">
+                                                Download File (validate first)
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* ── TELEGRAM TAB ── */}
+                                {activeTab === 'telegram' && (
+                                    <div className="glass-glow rounded-3xl p-8 text-center space-y-4 border border-[#3b5af2]/20 bg-[#3b5af2]/5 transition-all hover:bg-[#3b5af2]/10 group">
+                                        <div className="w-16 h-16 rounded-2xl bg-[#3b5af2]/10 border border-[#3b5af2]/30 flex items-center justify-center mx-auto group-hover:rotate-[10deg] transition-transform duration-500 relative">
+                                            <div className="absolute inset-0 bg-[#3b5af2]/20 blur-xl rounded-full opacity-50 group-hover:opacity-100 transition-opacity" />
+                                            <Send className="w-8 h-8 text-[#60a5fa] relative z-10" />
+                                        </div>
+                                        <div className="space-y-1">
+                                            <h3 className="text-lg font-bold text-white tracking-tight" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Telegram Retrieval</h3>
+                                            <p className="text-[10px] text-[#60a5fa] uppercase font-black tracking-[0.2em]">Under Synchronization</p>
+                                        </div>
+                                        <div className="py-3 px-4 rounded-2xl bg-black/40 border border-white/5 backdrop-blur-md">
+                                            <p className="text-xs text-gray-400 leading-relaxed font-medium">
+                                                We're re-linking our bot's secure retrieval nodes to ensure faster file delivery. We'll be back online momentarily!
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center justify-center gap-2 text-[10px] text-gray-500 font-bold uppercase tracking-widest pt-2">
+                                            <div className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                            System Update in Progress
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* ── PIN TAB ── */}
+                                {activeTab === 'pin' && (
+                                    <div className="space-y-4">
+                                        <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block">6-Digit PIN</label>
+                                        <input type="text" maxLength="6" placeholder="• • • • • •"
+                                            className="neo-input text-center text-2xl sm:text-3xl font-bold tracking-[0.4em] sm:tracking-[0.6em]"
+                                            value={pinCode}
+                                            onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                            onKeyDown={(e) => e.key === 'Enter' && handlePinReceive()} />
+                                        <button onClick={handlePinReceive} disabled={loading}
+                                            className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50">
+                                            {loading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
+                                            Get Files
+                                        </button>
+                                        {isValidated && files.length > 0 && renderFileList('emerald')}
+                                    </div>
+                                )}
+
+                                {/* ── CONNECT TAB ── */}
+                                {activeTab === 'connect' && (
+                                    <div className="space-y-4">
+                                        <div className="glass rounded-2xl p-4 text-center space-y-1">
+                                            <Plug className="w-8 h-8 text-rose-400 mx-auto mb-1" />
+                                            <p className="text-sm font-semibold text-white">Join a Live Session</p>
+                                            <p className="text-xs text-gray-400">Enter the 5-digit PIN shared by the host to join instantly.</p>
+                                        </div>
+                                        <input
+                                            type="text" inputMode="numeric" maxLength={5}
+                                            placeholder="• • • • •"
+                                            className="neo-input text-center text-3xl font-black tracking-[0.5em] w-full"
+                                            value={connectPin}
+                                            onChange={(e) => setConnectPin(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter' && connectPin.length === 5) navigate(`/connect?pin=${connectPin}`);
+                                            }}
+                                            autoFocus
+                                        />
+                                        <button
+                                            onClick={() => navigate(`/connect?pin=${connectPin}`)}
+                                            disabled={connectPin.length !== 5}
+                                            className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+                                        >
+                                            <Plug size={15} />
+                                            Join Session Now
+                                        </button>
+                                    </div>
+                                )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {adGateOpen && <AdGate
+                open={adGateOpen}
+                description="To verify your identity and unlock your end-to-end encrypted files, please wait for verification to complete."
+                actionLabel="Unlock & Get Files"
+                onComplete={() => {
+                    console.log("AdGate onComplete triggered in Receive.jsx with action:", adGateAction);
+                    setAdGateOpen(false);
+                    if (adGateAction === 'validate') {
+                        handleValidate(true);
+                    } else {
+                        handlePinReceive(true);
+                    }
+                }}
+            />}
+        </>
+    );
+};
+
+export default Receive;
+

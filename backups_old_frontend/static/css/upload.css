@@ -1,0 +1,291 @@
+/* Full page styling to center form */
+body,
+html {
+    height: 100%;
+    margin: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-family: Arial, sans-serif;
+
+    /* Background Image */
+    background-image: url('../images/upload1.jpg');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-attachment: fixed;
+}
+
+/* Form container */
+.form-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 80vh;
+    width: 100%;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+/* General input styling */
+input[type="email"],
+input[type="text"],
+input[type="password"],
+input[type="file"],
+select {
+    width: 100%;
+    padding: 12px 15px;
+    border: 1.5px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 15px;
+    background-color: #fbfbfb;
+    color: #333;
+    transition: all 0.3s ease;
+    box-sizing: border-box;
+}
+
+input[type="number"],
+textarea {
+    padding: 12px 15px;
+    text-align: center;
+    width: 100%;
+    border: 1.5px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 15px;
+    background-color: #fbfbfb;
+    color: #333;
+    transition: all 0.3s ease;
+    box-sizing: border-box;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: #007bff;
+    box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.15);
+    background-color: #fff;
+}
+
+/* Buttons */
+input[type="submit"],
+button {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 8px;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.08);
+}
+
+input[type="submit"] {
+    background-color: #4caf50;
+}
+
+button {
+    background-color: #007bff;
+    margin-top: 10px;
+}
+
+/* Hover effects */
+input[type="submit"]:hover {
+    background-color: #43a047;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 12px rgba(76, 175, 80, 0.2);
+}
+
+button:hover {
+    background-color: #0069d9;
+    transform: translateY(-2px);
+    box-shadow: 0 6px 12px rgba(0, 123, 255, 0.2);
+}
+
+input[type="submit"]:active,
+button:active {
+    transform: translateY(0);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+/* Specific Action Buttons */
+.action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.action-btn.btn-blue {
+    background-color: #007bff;
+    color: white;
+}
+
+.action-btn.btn-blue:hover {
+    background-color: #0069d9;
+}
+
+.action-btn.btn-green {
+    background-color: #28a745;
+    color: white;
+}
+
+.action-btn.btn-green:hover {
+    background-color: #218838;
+}
+
+.action-btn.btn-yellow {
+    background-color: #ffc107;
+    color: #212529;
+}
+
+.action-btn.btn-yellow:hover {
+    background-color: #e0a800;
+    color: #212529;
+}
+
+.action-btn.btn-disabled {
+    background-color: #6c757d;
+    cursor: not-allowed;
+    opacity: 0.65;
+    transform: none !important;
+    box-shadow: none !important;
+}
+
+/* Upload form styling */
+.upload-form {
+    background-color: rgba(255, 255, 255, 0.95);
+    padding: 35px 40px;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+    max-width: 480px;
+    width: 100%;
+    text-align: center;
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    box-sizing: border-box;
+}
+
+/* Form heading */
+.upload-form h2 {
+    color: #222;
+    font-size: 26px;
+    margin-bottom: 24px;
+    font-weight: 600;
+}
+
+/* Input group styling */
+.input-group {
+    margin-bottom: 20px;
+    text-align: left;
+}
+
+.input-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 16px;
+    color: #555;
+}
+
+/* Advanced Features */
+#advanced-features {
+    background-color: #f9f9f9;
+    padding: 40px;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    margin-top: 20px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+    animation: slideDown 0.3s ease-in-out;
+}
+
+@keyframes slideDown {
+    from {
+        opacity: 0;
+        transform: translateY(-10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* --- Progress Bar Styles --- */
+.progress-container {
+    width: 100%;
+    background-color: #f3f3f3;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    margin-top: 15px;
+    position: relative;
+    /* Needed for text overlay */
+    height: 30px;
+}
+
+.progress-bar {
+    width: 0%;
+    /* Starts at 0 */
+    height: 100%;
+    background-color: #4CAF50;
+    /* Green color */
+    border-radius: 5px;
+    text-align: center;
+    line-height: 30px;
+    color: white;
+    transition: width 0.4s ease;
+    /* Smooth animation */
+}
+
+.progress-text {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    top: 0;
+    left: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: #000;
+    font-weight: bold;
+}
+
+/* ---- Shared Tab Styles (upload + receive pages) ---- */
+.tabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 2px solid #e0e0e0;
+    padding-bottom: 0;
+    flex-wrap: wrap;
+}
+
+.tab-btn {
+    padding: 8px 18px;
+    border: 2px solid transparent;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: rgba(0, 0, 0, 0.04);
+    color: #555;
+    cursor: pointer;
+    font-family: 'Poppins', Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: -2px;
+}
+
+.tab-btn:hover {
+    background: rgba(0, 123, 255, 0.08);
+    color: #007BFF;
+}
+
+.tab-btn.active {
+    background: white;
+    color: #007BFF;
+    border-color: #e0e0e0;
+    border-bottom-color: white;
+}

@@ -1,0 +1,231 @@
+<!-- connect.html — Full-page Connect tunnel overlay. Included by upload.html and receive.html. -->
+<div id="connect-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:#1a1a2e; z-index:5000; font-family:'Poppins',sans-serif; color:#e0e0e0; overflow:hidden; flex-direction:column;">
+
+    <!-- Top Bar -->
+    <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:#16213e; box-shadow:0 2px 8px rgba(0,0,0,0.4);">
+        <div>
+            <span style="font-weight:700; font-size:1.1em;">⚡ Live Connect</span>
+            <span id="connect-pin-display" style="margin-left:12px; background:rgba(255,65,108,0.2); color:#FF416C; padding:4px 12px; border-radius:5px; font-weight:700; letter-spacing:4px; font-size:1.2em;"></span>
+        </div>
+        <div style="display:flex; align-items:center; gap:15px;">
+            <span id="connect-participants" style="font-size:0.85em; color:#888;">0 connected</span>
+            <span id="connect-timer" style="font-size:0.85em; color:#888;"></span>
+            <button onclick="disconnectSession()" style="background:#dc3545; color:#fff; border:none; border-radius:6px; padding:6px 16px; font-weight:600; cursor:pointer; font-size:13px;">Disconnect</button>
+        </div>
+    </div>
+
+    <!-- Messages Area -->
+    <div id="connect-messages" style="flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:8px;">
+        <div style="text-align:center; color:#555; font-size:13px; padding:40px 0;">Waiting for messages...</div>
+    </div>
+
+    <!-- Input Area -->
+    <div style="padding:12px 20px; background:#16213e; display:flex; gap:8px; align-items:center;">
+        <input type="text" id="connect-text-input" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendConnectText()"
+               style="flex:1; padding:12px 16px; border-radius:8px; border:1px solid #333; background:#0f0f23; color:#e0e0e0; font-size:14px; outline:none; font-family:'Poppins',sans-serif;">
+        <button onclick="sendConnectText()" style="background:#FF416C; color:#fff; border:none; border-radius:8px; padding:12px 20px; font-weight:600; cursor:pointer; font-size:14px;">
+            <i class="fas fa-paper-plane"></i>
+        </button>
+        <label style="background:#2d2d5e; color:#aaa; border:none; border-radius:8px; padding:12px 16px; cursor:pointer; font-size:14px; display:flex; align-items:center;">
+            <i class="fas fa-paperclip"></i>
+            <input type="file" onchange="sendConnectFile(this.files[0])" style="display:none;">
+        </label>
+    </div>
+</div>
+
+<script>
+// ─── Connect Session State ───
+let _connectPin = null;
+let _connectNodeId = null;
+let _connectEvtSource = null;
+let _isConnectCreator = false;
+
+function startConnectSession() {
+    fetch('/pin/create')
+        .then(r => r.json())
+        .then(data => {
+            if (data.pin) {
+                _connectPin = data.pin;
+                _connectNodeId = Math.random().toString(36).slice(2, 10);
+                // Join the session we just created
+                const fd = new FormData();
+                fd.append('node_id', _connectNodeId);
+                fetch('/pin/' + _connectPin + '/join', { method: 'POST', body: fd })
+                    .then(r => r.json())
+                    .then(joinData => {
+                        if (joinData.valid) {
+                            _isConnectCreator = joinData.is_creator;
+                            showConnectOverlay();
+                            openConnectStream();
+                        }
+                    });
+            }
+        })
+        .catch(() => {
+            if (typeof displayPopupMessage === 'function') displayPopupMessage('Failed to create session.', 'error');
+            else if (typeof showToast === 'function') showToast('Failed to create session.', 'error');
+        });
+}
+
+function joinConnectSessionDirect(pin) {
+    _connectPin = pin;
+    _connectNodeId = Math.random().toString(36).slice(2, 10);
+    const fd = new FormData();
+    fd.append('node_id', _connectNodeId);
+    fetch('/pin/' + _connectPin + '/join', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(data => {
+            if (data.valid) {
+                _isConnectCreator = data.is_creator;
+                showConnectOverlay();
+                openConnectStream();
+            } else {
+                if (typeof displayPopupMessage === 'function') displayPopupMessage(data.message || 'Invalid or expired PIN.', 'error');
+                else if (typeof showToast === 'function') showToast(data.message || 'Invalid or expired PIN.', 'error');
+            }
+        })
+        .catch(() => {
+            if (typeof displayPopupMessage === 'function') displayPopupMessage('Failed to join session.', 'error');
+            else if (typeof showToast === 'function') showToast('Failed to join session.', 'error');
+        });
+}
+
+// Called from receive.html connect tab
+function joinConnectSession() {
+    const pin = (document.getElementById('connect-pin-input').value || '').trim();
+    if (pin && pin.length >= 4) {
+        joinConnectSessionDirect(pin);
+    } else {
+        if (typeof showToast === 'function') showToast('Please enter a valid PIN', 'error');
+    }
+}
+
+function showConnectOverlay() {
+    const overlay = document.getElementById('connect-overlay');
+    overlay.style.display = 'flex';
+    document.getElementById('connect-pin-display').textContent = _connectPin;
+    document.getElementById('connect-messages').innerHTML =
+        '<div style="text-align:center; color:#555; font-size:13px; padding:40px 0;">Connected! Waiting for messages...</div>';
+    document.getElementById('connect-text-input').focus();
+}
+
+function openConnectStream() {
+    _connectEvtSource = new EventSource('/pin/' + _connectPin + '/stream?node_id=' + _connectNodeId);
+    _connectEvtSource.onmessage = function (event) {
+        try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'heartbeat') {
+                document.getElementById('connect-participants').textContent = data.participant_count + ' connected';
+                const mins = Math.floor(data.remaining / 60);
+                const secs = data.remaining % 60;
+                document.getElementById('connect-timer').textContent = mins + ':' + String(secs).padStart(2, '0');
+            } else if (data.type === 'participant_joined') {
+                appendConnectMessage('system', 'Someone joined the session');
+                document.getElementById('connect-participants').textContent = data.participant_count + ' connected';
+            } else if (data.type === 'participant_left') {
+                appendConnectMessage('system', 'Someone left the session');
+                document.getElementById('connect-participants').textContent = data.participant_count + ' connected';
+            } else if (data.type === 'text') {
+                appendConnectMessage('received', data.content, data.from_label);
+            } else if (data.type === 'file') {
+                appendConnectMessage('file-received', data.filename, data.from_label, data.download_url);
+            } else if (data.type === 'expired') {
+                appendConnectMessage('system', 'Session expired.');
+                _connectEvtSource.close();
+            } else if (data.type === 'session_closed') {
+                appendConnectMessage('system', data.message || 'Session closed by creator.');
+                _connectEvtSource.close();
+            }
+        } catch (e) { }
+    };
+    _connectEvtSource.onerror = function () {
+        _connectEvtSource.close();
+    };
+}
+
+function appendConnectMessage(type, content, senderLabel, downloadUrl) {
+    const container = document.getElementById('connect-messages');
+    // Clear the "waiting" placeholder if present
+    const placeholder = container.querySelector('div[style*="text-align:center"]');
+    if (placeholder && placeholder.textContent.includes('Waiting')) placeholder.remove();
+
+    const div = document.createElement('div');
+    if (type === 'system') {
+        div.style.cssText = 'text-align:center; color:#666; font-size:12px; font-style:italic; padding:4px 0;';
+        div.textContent = content;
+    } else if (type === 'sent') {
+        div.style.cssText = 'text-align:right; padding:2px 0;';
+        div.innerHTML = '<span style="display:inline-block; max-width:75%; background:rgba(255,65,108,0.15); color:#FF416C; padding:8px 14px; border-radius:12px 12px 2px 12px; font-size:14px;">' + escHtml(content) + '</span>';
+    } else if (type === 'received') {
+        div.style.cssText = 'text-align:left; padding:2px 0;';
+        div.innerHTML = '<span style="display:inline-block; max-width:75%; background:rgba(255,255,255,0.06); color:#e0e0e0; padding:8px 14px; border-radius:12px 12px 12px 2px; font-size:14px;">' +
+            (senderLabel ? '<span style="display:block;font-size:11px;color:#888;margin-bottom:2px;">' + escHtml(senderLabel) + '</span>' : '') +
+            escHtml(content) + '</span>';
+    } else if (type === 'file-sent') {
+        div.style.cssText = 'text-align:right; padding:2px 0;';
+        div.innerHTML = '<span style="display:inline-block; max-width:75%; background:rgba(255,65,108,0.15); color:#FF416C; padding:8px 14px; border-radius:12px 12px 2px 12px; font-size:14px;">📎 ' + escHtml(content) + '</span>';
+    } else if (type === 'file-received') {
+        div.style.cssText = 'text-align:left; padding:2px 0;';
+        div.innerHTML = '<span style="display:inline-block; max-width:75%; background:rgba(255,255,255,0.06); color:#e0e0e0; padding:8px 14px; border-radius:12px 12px 12px 2px; font-size:14px;">' +
+            (senderLabel ? '<span style="display:block;font-size:11px;color:#888;margin-bottom:2px;">' + escHtml(senderLabel) + '</span>' : '') +
+            '📎 ' + escHtml(content) +
+            (downloadUrl ? ' <a href="' + downloadUrl + '" download style="color:#60a5fa; margin-left:6px; font-size:12px;">Download</a>' : '') +
+            '</span>';
+    }
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function escHtml(t) {
+    const d = document.createElement('div');
+    d.textContent = t;
+    return d.innerHTML;
+}
+
+function sendConnectText() {
+    const input = document.getElementById('connect-text-input');
+    const text = input.value.trim();
+    if (!text || !_connectPin) return;
+    const fd = new FormData();
+    fd.append('node_id', _connectNodeId);
+    fd.append('type', 'text');
+    fd.append('content', text);
+    fetch('/pin/' + _connectPin + '/push', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(() => {
+            appendConnectMessage('sent', text);
+            input.value = '';
+            input.focus();
+        })
+        .catch(() => { });
+}
+
+function sendConnectFile(file) {
+    if (!file || !_connectPin) return;
+    const fd = new FormData();
+    fd.append('node_id', _connectNodeId);
+    fd.append('type', 'file');
+    fd.append('file', file);
+    fetch('/pin/' + _connectPin + '/push', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(() => {
+            appendConnectMessage('file-sent', file.name);
+        })
+        .catch(() => {
+            appendConnectMessage('system', 'Failed to send file: ' + file.name);
+        });
+}
+
+function disconnectSession() {
+    if (_connectEvtSource) _connectEvtSource.close();
+    if (_connectPin && _connectNodeId) {
+        const fd = new FormData();
+        fd.append('node_id', _connectNodeId);
+        fetch('/pin/' + _connectPin + '/disconnect', { method: 'POST', body: fd }).catch(() => { });
+    }
+    document.getElementById('connect-overlay').style.display = 'none';
+    _connectPin = null;
+    _connectNodeId = null;
+    _isConnectCreator = false;
+}
+</script>

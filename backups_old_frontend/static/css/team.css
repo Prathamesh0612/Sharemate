@@ -1,0 +1,200 @@
+/* --- Basic Setup & Variables (matches your other pages) --- */
+:root {
+    --primary-color: #009FFD;
+    --secondary-color: #B000E8;
+    --dark-bg: #121212;
+    --light-bg: #1e1e1e;
+    --text-primary: #ffffff;
+    --text-secondary: #b3b3b3;
+    --card-bg: rgba(255, 255, 255, 0.05);
+}
+
+body, html {
+    margin: 0;
+    padding: 0;
+    font-family: 'Poppins', sans-serif;
+    background-color: var(--dark-bg);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+    line-height: 1.7;
+}
+
+.container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 20px;
+}
+
+/* --- Scroll Animation Setup --- */
+.reveal {
+    opacity: 0;
+    transform: translateY(40px);
+    transition: opacity 0.8s cubic-bezier(0.5, 0, 0, 1), transform 0.8s cubic-bezier(0.5, 0, 0, 1);
+}
+.reveal.visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+.team-card.reveal:nth-child(2) { transition-delay: 0.2s; }
+
+/* --- Header --- */
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 40px;
+    position: absolute;
+    width: calc(100% - 80px);
+    top: 0;
+    left: 0;
+    z-index: 100;
+}
+.logo {
+    font-size: 24px;
+    font-weight: bold;
+    color: var(--text-primary);
+    text-decoration: none;
+}
+.navigation a {
+    color: var(--text-secondary);
+    text-decoration: none;
+    margin-left: 30px;
+    transition: color 0.3s ease;
+}
+.navigation a:hover {
+    color: var(--text-primary);
+}
+
+/* --- Hero Section --- */
+.hero-section {
+    min-height: 60vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding-top: 100px;
+}
+.hero-title {
+    font-size: 56px;
+    font-weight: 700;
+    line-height: 1.2;
+    background: linear-gradient(90deg, var(--primary-color), var(--secondary-color));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 20px;
+}
+.hero-intro {
+    font-size: 18px;
+    max-width: 600px;
+    margin: 0 auto;
+    color: var(--text-secondary);
+}
+
+/* --- Team Section --- */
+.team-section {
+    padding: 80px 0 120px;
+}
+.team-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 40px;
+    justify-content: center;
+}
+.team-card {
+    background: var(--light-bg);
+    border-radius: 15px;
+    overflow: hidden;
+    text-align: center;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+.team-card:hover {
+    transform: translateY(-10px);
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.3);
+}
+.card-image {
+    /* Use a min-height or padding-top trick for aspect ratio if images are of uniform ratio */
+    /* For varying aspect ratios, it's simpler to let the image define height within a max-width */
+    width: 100%;
+    /* No fixed height here, let the image's natural aspect ratio dictate height */
+    padding-bottom: 75%; /* Example: 4:3 aspect ratio. Adjust this for your image's typical ratio */
+    position: relative;
+    overflow: hidden;
+    background-color: #000; /* Optional: background for the "empty" space if object-fit: contain is used */
+    display: flex; /* Using flexbox to center image vertically if it doesn't fill */
+    justify-content: center;
+    align-items: center;
+}
+.card-image img {
+    position: absolute; /* Position the image absolutely within its relative parent */
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain; /* This is the key change! It scales the image to fit, showing the whole image */
+    object-position: center; /* Center the image within its container */
+    transition: transform 0.4s ease;
+}
+.team-card:hover .card-image img {
+    transform: scale(1.05);
+}
+.card-content {
+    padding: 30px 25px;
+}
+.member-name {
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0 0 5px;
+    color: var(--text-primary);
+}
+.member-role {
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--primary-color);
+    margin: 0 0 15px;
+}
+.member-bio {
+    font-size: 14px;
+    color: var(--text-secondary);
+    margin: 0 0 20px;
+}
+.social-links a {
+    color: var(--text-secondary);
+    font-size: 18px;
+    margin: 0 10px;
+    transition: color 0.3s ease, transform 0.3s ease;
+}
+.social-links a:hover {
+    color: var(--primary-color);
+    transform: scale(1.2);
+}
+
+/* --- Footer --- */
+footer {
+    text-align: center;
+    padding: 30px 0;
+    background-color: var(--dark-bg);
+    color: var(--text-secondary);
+    font-size: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* --- Responsive Design --- */
+@media (max-width: 768px) {
+    header {
+        flex-direction: column;
+        gap: 15px;
+        padding: 20px;
+        width: calc(100% - 40px);
+    }
+    .hero-title {
+        font-size: 42px;
+    }
+    .team-grid {
+        grid-template-columns: 1fr;
+    }
+    .card-image {
+        /* Adjust for smaller screens if needed, but 75% should generally still work */
+        padding-bottom: 60%; /* Slightly less vertical space on mobile, or keep 75% */
+    }
+}

@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ t.rec.title if t.rec is defined else 'Receive Files' }} | Sharemate</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/file.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/upload.css') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Reusing consistent header/styles from upload.html */
+        header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px 50px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 999;
+            background-color: #ffffff;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            font-family: 'Poppins', sans-serif;
+        }
+
+        .logo {
+            font-size: 2em;
+            color: #000;
+            font-weight: 700;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .navigation {
+            display: flex;
+            align-items: center;
+            gap: 40px;
+        }
+
+        .navigation a {
+            position: relative;
+            font-size: 1.1em;
+            color: #000;
+            text-decoration: none;
+            font-weight: 500;
+        }
+
+        .language-selection {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn-clear {
+            float: right;
+            background: none;
+            border: none;
+            color: #adb5bd;
+            text-decoration: none;
+            font-size: 0.85em;
+            cursor: pointer;
+        }
+
+        .btn-clear:hover {
+            color: #dc3545;
+            text-decoration: underline;
+        }
+
+        /* --- OVERLAYS & ANIMATIONS --- */
+        .process-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: white;
+            backdrop-filter: blur(5px);
+        }
+
+        @keyframes shake {
+
+            0%,
+            100% {
+                transform: translateX(0);
+            }
+
+            25% {
+                transform: translateX(-5px);
+            }
+
+            75% {
+                transform: translateX(5px);
+            }
+        }
+
+        .shake {
+            animation: shake 0.3s ease-in-out;
+            border-color: #dc3545 !important;
+        }
+
+        .fa-spinner {
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            animation: fall linear forwards;
+            z-index: 9999;
+            pointer-events: none;
+        }
+
+        @keyframes fall {
+            to {
+                transform: translateY(100vh) rotate(720deg);
+            }
+        }
+
+        /* Popup */
+        .popup-message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #fff;
+            padding: 25px;
+            box-shadow: 0px 10px 30px rgba(0, 0, 0, 0.2);
+            z-index: 3000;
+            border-radius: 12px;
+            min-width: 320px;
+            text-align: center;
+            display: none;
+        }
+
+        .popup-message.success {
+            border-top: 5px solid #28a745;
+        }
+
+        .popup-message.error {
+            border-top: 5px solid #dc3545;
+        }
+    </style>
+</head>
+
+<body>
+    {% if global_announcement %}
+    <div id="site-announcement"
+        style="background:#b45309;color:#fff;text-align:center;padding:10px 20px;font-size:13px;font-weight:600;font-family:'Poppins',sans-serif;position:relative;z-index:9999;">
+        <i class="fas fa-bullhorn" style="margin-right:8px;"></i>{{ global_announcement }}
+        <span onclick="this.parentElement.style.display='none'"
+            style="position:absolute;right:16px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:16px;">✕</span>
+    </div>
+    {% endif %}
+    <header>
+        <a href="/" class="logo">
+            Sharemate <div id="netStatus" class="net-status" title="Online"></div>
+        </a>
+        <nav class="navigation">
+            <div class="language-selection">
+                <button class="language-button"
+                    onclick="window.location.href='/set_language/en?next=' + window.location.pathname">English</button>
+                <button class="language-button"
+                    onclick="window.location.href='/set_language/hi?next=' + window.location.pathname">हिंदी</button>
+                <button class="language-button"
+                    onclick="window.location.href='/set_language/mr?next=' + window.location.pathname">मराठी</button>
+            </div>
+            <a href="/upload">Send File</a>
+            <a href="/about">About</a>
+        </nav>
+    </header>
+
+    <div class="form-container">
+        <div class="upload-form">
+            <div
+                style="overflow: hidden; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
+                <h2 style="margin: 0;">{{ t.rec.title if t.rec is defined else 'Receive File' }}</h2>
+                <button type="button" class="btn-clear" onclick="clearForm()">{{ t.btns.reset if t.btns is defined else
+                    'Clear' }}</button>
+            </div>
+
+            <!-- Receive Tabs -->
+            <div class="tabs" style="margin-bottom: 20px;">
+                <button type="button" class="tab-btn active" id="recv-tab-btn-email" onclick="switchRecvTab('email')">
+                    <i class="fas fa-envelope"></i> Email
+                </button>
+                <button type="button" class="tab-btn" id="recv-tab-btn-telegram" onclick="switchRecvTab('telegram')">
+                    <i class="fab fa-telegram-plane"></i> Telegram
+                </button>
+                <button type="button" class="tab-btn" id="recv-tab-btn-pin" onclick="switchRecvTab('pin')">
+                    <i class="fas fa-hashtag"></i> PIN
+                </button>
+                <button type="button" class="tab-btn" id="recv-tab-btn-connect" onclick="switchRecvTab('connect')">
+                    <i class="fas fa-plug"></i> Connect
+                </button>
+            </div>
+
+            <!-- Telegram Tab Content -->
+            <div id="recv-tab-telegram" style="display:none; text-align: center; padding: 20px;">
+                <i class="fab fa-telegram" style="font-size: 4em; color: #0088cc; margin-bottom: 15px;"></i>
+                <h3 style="margin-bottom: 10px; color: #333;">Receive via Telegram</h3>
+                <p style="color: #555; font-size: 14px; margin-bottom: 20px; line-height: 1.5;">To receive files
+                    directly to your Telegram app, you must interact with our bot! Once you start the bot and set your
+                    password, files will be delivered directly to your chat.</p>
+                <a href="https://t.me/sharematerbot" target="_blank"
+                    style="display: inline-block; background: #0088cc; color: #fff; padding: 12px 25px; border-radius: 8px; text-decoration: none; font-size: 15px; font-weight: 600; transition: background 0.2s; box-shadow: 0 4px 15px rgba(0,136,204,0.3);">
+                    <i class="fab fa-telegram-plane" style="margin-right: 8px;"></i> Open @sharematerbot
+                </a>
+            </div>
+
+            <!-- Email Tab Content -->
+            <div id="recv-tab-email">
+                <form action="/receive" method="POST" id="receiveForm">
+
+                    <div class="input-group">
+                        <label for="email">{{ t.rec.eml if t.rec is defined else 'Sender Email' }}</label>
+                        <input type="email" id="email" name="email" placeholder="Enter recipient's email" required
+                            onkeyup="showEmailChips(this)" autocomplete="email">
+                        <div class="email-chips" id="emailChips" style="display:none;">
+                            <span class="chip" onclick="fillEmail('@gmail.com')">@gmail.com</span>
+                            <span class="chip" onclick="fillEmail('@yahoo.com')">@yahoo.com</span>
+                            <span class="chip" onclick="fillEmail('@outlook.com')">@outlook.com</span>
+                        </div>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="otp">{{ t.rec.otp if t.rec is defined else 'OTP' }}</label>
+                        <input type="text" id="otp" name="otp" placeholder="Enter OTP" required autocomplete="off">
+                        <div class="input-tools">
+                            <i class="fas fa-paste" title="Paste OTP" onclick="pasteOTP()"></i>
+                            <i class="fas fa-eye-slash" id="otpToggle" title="Show/Hide"
+                                onclick="toggleOtpVisibility()"></i>
+                        </div>
+                    </div>
+
+                    <div class="input-group" style="display: flex; gap: 10px;">
+                        <button type="button" id="validate-button" class="action-btn btn-green" style="flex: 1;"
+                            onclick="validateOTP()">
+                            <i class="fas fa-check-circle"></i> {{ t.btns.val if t.btns is defined else 'Validate' }}
+                        </button>
+                        <button type="button" id="resend-otp-button" class="action-btn btn-yellow" style="flex: 1;"
+                            onclick="initiateResendOTP()">
+                            <i class="fas fa-redo"></i> {{ t.btns.resend if t.btns is defined else 'Resend OTP' }}
+                        </button>
+                    </div>
+
+                    <div id="batch-selector" style="display: none;" class="input-group">
+                        <label for="batch-options"><i class="fas fa-layer-group"></i> Multiple sends found — select
+                            one:</label>
+                        <select id="batch-options"
+                            style="width: 100%; padding: 8px; border-radius: 5px; border: 1px solid #ccc; font-family: 'Poppins', sans-serif; font-size: 13px;"></select>
+                        <p id="batch-files-info" style="font-size: 12px; color: #888; margin-top: 5px;"></p>
+                        <button type="button" class="action-btn"
+                            style="width: 100%; background: #17a2b8; margin-top: 8px;" onclick="resendOTPForBatch()">
+                            <i class="fas fa-paper-plane"></i> Resend OTP for Selected Batch
+                        </button>
+                    </div>
+
+
+                    <div class="input-group" style="margin-top: 25px;">
+                        <input type="submit" id="receive-button"
+                            value="{{ t.btns.dl if t.btns is defined else 'Download File' }}"
+                            class="action-btn btn-blue btn-disabled" disabled>
+                    </div>
+
+                    <div style="text-align: center; font-size: 0.85em; margin-top: 20px;">
+                        <span style="color: #007bff; cursor: pointer; text-decoration: underline;"
+                            onclick="toggleHistory()">View Recent Downloads</span>
+                        <ul id="downloadHistory"
+                            style="display: none; list-style: none; padding: 0; color: #666; margin-top: 10px; text-align: left; background: #f8f9fa; padding: 10px; border-radius: 5px;">
+                        </ul>
+                    </div>
+
+                </form>
+            </div><!-- /recv-tab-email -->
+
+            <!-- PIN Tab Content -->
+            <div id="recv-tab-pin" style="display:none;">
+                <div
+                    style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); border-radius: 12px; padding: 25px; color: white; text-align: center; margin-bottom: 20px;">
+                    <i class="fas fa-hashtag" style="font-size: 2.5em; margin-bottom: 12px; display: block;"></i>
+                    <h3 style="margin-bottom: 8px; font-weight: 700;">PIN Connect</h3>
+                    <p style="font-size: 13px; opacity: 0.9;">Enter the 4-digit PIN shared by the sender to access files
+                        instantly.</p>
+                </div>
+                <div class="input-group">
+                    <label>Enter PIN</label>
+                    <input type="text" id="pin-input" maxlength="6" placeholder="e.g. 4829" inputmode="numeric"
+                        pattern="[0-9]*" autocomplete="off"
+                        style="text-align:center; font-size: 2em; font-weight: 700; letter-spacing: 10px; padding: 14px;"
+                        onkeydown="if(event.key==='Enter') receivePIN()">
+                </div>
+                <div class="input-group" style="margin-top: 10px;">
+                    <button type="button" onclick="receivePIN()"
+                        style="width:100%; padding:14px; background: linear-gradient(135deg,#11998e,#38ef7d); color:#fff; border:none; border-radius:8px; font-size:1em; font-weight:700; cursor:pointer; transition:opacity 0.2s;"
+                        onmouseover="this.style.opacity='0.88'" onmouseout="this.style.opacity='1'">
+                        <i class="fas fa-arrow-right"></i> Get Files
+                    </button>
+                </div>
+                <p id="pin-error"
+                    style="color:#dc3545; text-align:center; font-size:13px; margin-top:10px; display:none;"></p>
+            </div><!-- /recv-tab-pin -->
+
+            <!-- Connect Tab Content -->
+            <div id="recv-tab-connect" style="display:none;">
+                <div
+                    style="background: linear-gradient(135deg, #FF416C 0%, #FF4B2B 100%); border-radius: 12px; padding: 25px; color: white; text-align: center; margin-bottom: 20px;">
+                    <i class="fas fa-plug" style="font-size: 2.5em; margin-bottom: 12px; display: block;"></i>
+                    <h3 style="margin-bottom: 8px; font-weight: 700;">Bidirectional Connect</h3>
+                    <p style="font-size: 13px; opacity: 0.9;">Enter the 4-digit PIN shared by your partner to start a
+                        real-time session.</p>
+                </div>
+                <div class="input-group">
+                    <label>Enter 4-Digit Connection PIN</label>
+                    <input type="text" id="connect-pin-input" maxlength="4" placeholder="e.g. 1234" inputmode="numeric"
+                        pattern="[0-9]*" autocomplete="off"
+                        style="text-align:center; font-size: 2em; font-weight: 700; letter-spacing: 15px; padding: 14px;"
+                        onkeydown="if(event.key==='Enter') joinConnectSession()">
+                </div>
+                <div class="input-group" style="margin-top: 10px;">
+                    <button type="button" onclick="joinConnectSession()"
+                        style="width:100%; padding:14px; background: linear-gradient(135deg, #FF416C, #FF4B2B); color:#fff; border:none; border-radius:8px; font-size:1em; font-weight:700; cursor:pointer; transition:opacity 0.2s;"
+                        onmouseover="this.style.opacity='0.88'" onmouseout="this.style.opacity='1'">
+                        <i class="fas fa-bolt"></i> Join Session
+                    </button>
+                </div>
+            </div><!-- /recv-tab-connect -->
+        </div>
+    </div>
+
+    <div class="process-overlay" id="processOverlay">
+        <i class="fas fa-unlock-keyhole" style="font-size: 3.5em; color: #28a745; margin-bottom: 25px;"></i>
+        <h3 style="font-weight: 600;">Decrypting File...</h3>
+        <p style="opacity: 0.8;">Verifying integrity & securing connection.</p>
+        <div
+            style="margin-top: 20px; width: 200px; height: 4px; background: rgba(255,255,255,0.2); border-radius: 2px; overflow: hidden;">
+            <div style="width: 50%; height: 100%; background: #28a745; animation: slide 1s infinite alternate;"></div>
+        </div>
+        <style>
+            @keyframes slide {
+                from {
+                    margin-left: 0;
+                }
+
+                to {
+                    margin-left: 50%;
+                }
+            }
+        </style>
+    </div>
+
+    <div id="popup-overlay"
+        style="display:none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.4); z-index: 2999;">
+    </div>
+    <div id="popup-message" class="popup-message">
+        <p id="popup-text" style="margin: 0; font-size: 16px; margin-bottom: 20px; font-weight: 500; color: #333;"></p>
+        <button onclick="closePopup()" class="action-btn btn-blue"
+            style="width: auto; padding: 8px 30px; margin: 0 auto; min-width: 100px;">OK</button>
+    </div>
+
+    <script>
+        // --- 1. INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Auto Focus
+            const emailInput = document.getElementById('email');
+            if (emailInput) emailInput.focus();
+
+            // Remember Last Email
+            const lastEmail = localStorage.getItem('last_recipient_email');
+            if (lastEmail && emailInput) emailInput.value = lastEmail;
+
+            // Check Network
+            updateNetStatus();
+        });
+
+        // --- 2. INPUT FEATURES ---
+        function showEmailChips(input) {
+            const chips = document.getElementById('emailChips');
+            chips.style.display = input.value.includes('@') ? 'none' : 'flex';
+        }
+        function fillEmail(domain) {
+            const input = document.getElementById('email');
+            input.value += domain;
+            document.getElementById('emailChips').style.display = 'none';
+            input.focus();
+        }
+
+        async function pasteOTP() {
+            try {
+                const text = await navigator.clipboard.readText();
+                document.getElementById('otp').value = text;
+                showToast("OTP Pasted!", "success");
+            } catch (err) { showToast("Clipboard permission denied", "error"); }
+        }
+
+        function toggleOtpVisibility() {
+            const input = document.getElementById('otp');
+            const icon = document.getElementById('otpToggle');
+            if (input.type === 'text') {
+                input.type = 'password';
+                icon.className = 'fas fa-eye-slash';
+            } else {
+                input.type = 'text';
+                icon.className = 'fas fa-eye';
+            }
+        }
+
+        function clearForm() {
+            document.getElementById('receiveForm').reset();
+            document.getElementById('receive-button').disabled = true;
+            document.getElementById('receive-button').classList.add('btn-disabled');
+            document.getElementById('email').focus();
+        }
+
+        // --- PIN TAB SWITCHING ---
+        function switchRecvTab(tab) {
+            const emailDiv = document.getElementById('recv-tab-email');
+            const pinDiv = document.getElementById('recv-tab-pin');
+            const connectDiv = document.getElementById('recv-tab-connect');
+            const telegramDiv = document.getElementById('recv-tab-telegram');
+
+            const btnEmail = document.getElementById('recv-tab-btn-email');
+            const btnPin = document.getElementById('recv-tab-btn-pin');
+            const btnConnect = document.getElementById('recv-tab-btn-connect');
+            const btnTelegram = document.getElementById('recv-tab-btn-telegram');
+
+            // Hide all tab content
+            emailDiv.style.display = 'none';
+            pinDiv.style.display = 'none';
+            if (connectDiv) connectDiv.style.display = 'none';
+            if (telegramDiv) telegramDiv.style.display = 'none';
+
+            // Remove active classes
+            btnEmail.classList.remove('active');
+            btnPin.classList.remove('active');
+            if (btnConnect) btnConnect.classList.remove('active');
+            if (btnTelegram) btnTelegram.classList.remove('active');
+
+            if (tab === 'email') {
+                emailDiv.style.display = 'block';
+                btnEmail.classList.add('active');
+            } else if (tab === 'telegram') {
+                if (telegramDiv) telegramDiv.style.display = 'block';
+                if (btnTelegram) btnTelegram.classList.add('active');
+            } else if (tab === 'connect') {
+                if (connectDiv) connectDiv.style.display = 'block';
+                if (btnConnect) btnConnect.classList.add('active');
+                setTimeout(() => document.getElementById('connect-pin-input').focus(), 50);
+            } else {
+                pinDiv.style.display = 'block';
+                btnPin.classList.add('active');
+                setTimeout(() => document.getElementById('pin-input').focus(), 50);
+            }
+        }
+
+        function joinConnectSession() {
+            const pin = (document.getElementById('connect-pin-input').value || '').trim();
+            if (pin && pin.length === 4) {
+                startConnectSession(pin);
+            } else {
+                showToast('Please enter a valid 4-digit PIN', 'error');
+            }
+        }
+
+        // --- PIN RECEIVE ---
+        async function receivePIN() {
+            const pin = (document.getElementById('pin-input').value || '').replace(/\D/g, '');
+            const errEl = document.getElementById('pin-error');
+            errEl.style.display = 'none';
+            if (!pin || pin.length < 4) {
+                errEl.textContent = 'Please enter a valid 4-digit PIN.';
+                errEl.style.display = 'block';
+                return;
+            }
+            try {
+                const res = await fetch('/pin/' + pin, { headers: { 'Accept': 'application/json, text/html' } });
+                if (res.ok && res.headers.get('content-type') && res.headers.get('content-type').includes('text/html')) {
+                    // Server returned an HTML page — navigate there
+                    window.location.href = '/pin/' + pin;
+                } else {
+                    const data = await res.json();
+                    errEl.textContent = data.message || 'Invalid or expired PIN.';
+                    errEl.style.display = 'block';
+                }
+            } catch (err) {
+                window.location.href = '/pin/' + pin;
+            }
+        }
+
+
+        // --- 3. NETWORK & STATUS ---
+        window.addEventListener('online', updateNetStatus);
+        window.addEventListener('offline', updateNetStatus);
+        function updateNetStatus() {
+            const dot = document.getElementById('netStatus');
+            const btn = document.getElementById('receive-button');
+            if (navigator.onLine) {
+                dot.className = 'net-status'; dot.title = "Online";
+                // Only re-enable if it was previously validated
+                if (btn.dataset.validated === "true") {
+                    btn.classList.remove('btn-disabled');
+                    btn.disabled = false;
+                }
+            } else {
+                dot.className = 'net-status offline'; dot.title = "Offline";
+                btn.classList.add('btn-disabled');
+                btn.disabled = true;
+            }
+        }
+
+        // --- 4. TOAST NOTIFICATIONS ---
+        function showToast(msg, type) {
+            const pop = document.getElementById('popup-message');
+            pop.className = 'popup-message ' + type;
+            document.getElementById('popup-text').innerText = (type === 'error' ? '⚠️ ' : '✅ ') + msg;
+            document.getElementById('popup-overlay').style.display = 'block';
+            pop.style.display = 'block';
+            if (type === 'error' && navigator.vibrate) navigator.vibrate(200);
+        }
+        function closePopup() {
+            document.getElementById('popup-overlay').style.display = 'none';
+            document.getElementById('popup-message').style.display = 'none';
+        }
+
+        // --- 5. VALIDATION LOGIC ---
+        function validateOTP() {
+            const email = document.getElementById('email').value;
+            const otp = document.getElementById('otp').value;
+            if (!email || !otp) {
+                showToast('Enter Email & OTP', 'error');
+                const group = document.getElementById('otp').parentElement;
+                group.classList.add('shake'); setTimeout(() => group.classList.remove('shake'), 300);
+                return;
+            }
+
+            // Loading Spinner
+            const btn = document.getElementById('validate-button');
+            const oldHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner"></i> Checking...';
+            btn.disabled = true;
+
+            fetch('/validate', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email, otp: otp })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    btn.innerHTML = oldHtml; btn.disabled = false;
+                    if (data.valid) {
+                        const dlBtn = document.getElementById('receive-button');
+                        dlBtn.disabled = false;
+                        dlBtn.classList.remove('btn-disabled');
+                        dlBtn.dataset.validated = "true";
+                        showToast('OTP Valid! File ready.', 'success');
+                        localStorage.setItem('last_recipient_email', email);
+                    } else {
+                        showToast('Invalid OTP or Expired.', 'error');
+                    }
+                })
+                .catch(() => { btn.innerHTML = oldHtml; btn.disabled = false; showToast('Network Error', 'error'); });
+        }
+
+        function initiateResendOTP() {
+            const email = document.getElementById('email').value;
+            if (!email) { showToast('Enter email to resend.', 'error'); return; }
+
+            const btn = document.getElementById('resend-otp-button');
+            const oldHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner"></i> Sending...';
+
+            fetch('/resend-otp', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email })
+            })
+                .then(res => res.json())
+                .then(data => {
+                    btn.innerHTML = oldHtml;
+                    if (data.success) {
+                        showToast('OTP Resent to Email!', 'success');
+                        document.getElementById('batch-selector').style.display = 'none';
+                    } else if (data.batches) {
+                        // Multiple batches — show dropdown
+                        const sel = document.getElementById('batch-options');
+                        sel.innerHTML = '';
+                        window._batchData = data.batches;
+                        data.batches.forEach(b => {
+                            const opt = document.createElement('option');
+                            opt.value = b.index;
+                            opt.textContent = b.label + ' (' + b.file_count + ' file' + (b.file_count > 1 ? 's' : '') + ')';
+                            sel.appendChild(opt);
+                        });
+                        document.getElementById('batch-selector').style.display = 'block';
+                        updateBatchInfo();
+                        showToast('Multiple sends found. Select a batch.', 'info');
+                    } else {
+                        showToast(data.message || 'Could not resend.', 'error');
+                    }
+                })
+                .catch(() => { btn.innerHTML = oldHtml; showToast('Network Error', 'error'); });
+        }
+
+        function updateBatchInfo() {
+            const sel = document.getElementById('batch-options');
+            const idx = parseInt(sel.value);
+            const info = document.getElementById('batch-files-info');
+            if (window._batchData && window._batchData[idx]) {
+                info.textContent = 'Files: ' + window._batchData[idx].files;
+            }
+        }
+        // Attach change listener
+        document.addEventListener('DOMContentLoaded', function () {
+            var bo = document.getElementById('batch-options');
+            if (bo) bo.addEventListener('change', updateBatchInfo);
+        });
+
+        function resendOTPForBatch() {
+            const email = document.getElementById('email').value;
+            const batchIndex = document.getElementById('batch-options').value;
+            fetch('/resend-otp', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: email, batch_index: parseInt(batchIndex) })
+            }).then(r => r.json()).then(d => {
+                if (d.success) showToast('OTP sent for selected batch!', 'success');
+                else showToast(d.message || 'Failed to resend.', 'error');
+            }).catch(() => showToast('Network Error', 'error'));
+        }
+
+        // --- 6. SUBMIT & ANIMATION ---
+        document.getElementById('receiveForm').addEventListener('submit', async function (e) {
+            const btn = document.getElementById('receive-button');
+
+            if (btn.disabled || btn.classList.contains('btn-disabled')) {
+                e.preventDefault();
+                return;
+            }
+
+            // 🎉 Visual Effects
+            createConfetti();
+            document.getElementById('processOverlay').style.display = 'flex';
+            document.title = "Decrypting...";
+
+            // 📜 History
+            const hist = document.getElementById('downloadHistory');
+            const item = document.createElement('li');
+            item.innerHTML = `<i class="fas fa-check" style="color:green; margin-right:5px;"></i> Download started at ${new Date().toLocaleTimeString()}`;
+            hist.prepend(item);
+
+            // ⚠️ CRITICAL: Disable button AFTER the form submits to prevent blocking the download request
+            // If we disable it instantly, some browsers cancel the POST request.
+            setTimeout(() => {
+                btn.disabled = true;
+                btn.classList.add('btn-disabled');
+                btn.value = "Downloading...";
+            }, 100);
+
+            // 🔄 Cleanup UI after a few seconds (assuming download started)
+            setTimeout(() => {
+                document.getElementById('processOverlay').style.display = 'none';
+                document.title = "Sharemate | Receive File";
+                showToast("Check your downloads folder!", "success");
+            }, 4000);
+        });
+
+        // --- 7. HELPERS ---
+        function updateFileIcon() {
+            const name = document.getElementById('file-options').value;
+            const icon = document.getElementById('fileIconDisplay');
+            if (name.endsWith('.pdf')) icon.innerHTML = '<i class="fas fa-file-pdf"></i>';
+            else if (name.endsWith('.zip')) icon.innerHTML = '<i class="fas fa-file-zipper"></i>';
+            else if (name.endsWith('.png') || name.endsWith('.jpg')) icon.innerHTML = '<i class="fas fa-file-image"></i>';
+            else icon.innerHTML = '<i class="fas fa-file-alt"></i>';
+        }
+
+        function toggleHistory() {
+            const list = document.getElementById('downloadHistory');
+            list.style.display = list.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function createConfetti() {
+            for (let i = 0; i < 30; i++) {
+                const c = document.createElement('div');
+                c.className = 'confetti';
+                c.style.left = Math.random() * 100 + 'vw';
+                c.style.backgroundColor = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                document.body.appendChild(c);
+                setTimeout(() => c.remove(), 2000);
+            }
+        }
+
+        // Close Popups on ESC
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopup(); });
+
+        // Flash Messages from Backend
+        {% with messages = get_flashed_messages(with_categories = True) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        showToast("{{ message | safe }}", "{{ category }}");
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+    </script>
+
+    <!-- Connect Overlay (Shared) -->
+    {% include 'connect.html' %}
+</body>
+
+</html>

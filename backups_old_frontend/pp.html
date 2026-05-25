@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Sharemate</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pp.css') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <!-- Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+
+<body>
+    <header class="reveal">
+        <a href="{{ url_for('upload_bp.index') }}" class="logo">Sharemate</a>
+        <nav class="navigation">
+            <a href="{{ url_for('upload_bp.index') }}"><i class="fas fa-home"></i> Home</a>
+            <a href="{{ url_for('upload_bp.about') }}">About</a>
+            <a href="{{ url_for('upload_bp.service') }}">Service</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero-section container reveal">
+            <h1 class="hero-title">Privacy by Design.</h1>
+            <p class="hero-intro">Version 2.0. Sharemate is built on the principle that your data should never outstay
+                its welcome. This policy explains our zero-retention philosophy.</p>
+        </section>
+
+        <section class="policy-section">
+            <div class="container reveal">
+                <div class="policy-content">
+                    <p style="text-align: right;"><strong>Last Updated:</strong> March 2, 2026</p>
+
+                    <h2><i class="fas fa-shield-alt"></i> Our Philosophy</h2>
+                    <p>Sharemate is a ephemeral file-sharing platform. We don't want your data; we just want to help you
+                        move it. We employ <strong>end-to-end encryption logic</strong> and <strong>zero-retention
+                            protocols</strong> to ensure that once your transfer is done, your footprint vanishes.</p>
+
+                    <h2><i class="fas fa-bolt"></i> Real-Time Connect</h2>
+                    <p>Our latest <strong>Bidirectional Connect</strong> feature allows for instant, live tunnels
+                        between two or more parties.
+                    <ul>
+                        <li><strong>PIN-Based Access:</strong> Sessions are secured by unique, time-sensitive 4-digit
+                            PINs.</li>
+                        <li><strong>Live Memory Only:</strong> Data shared during a "Connect" session (chat messages,
+                            file notifications) is kept in active memory for the duration of the session and is wiped
+                            immediately upon session closure or expiry.</li>
+                        <li><strong>Automatic Expiry:</strong> All sessions have a hard-coded time limit (default 10
+                            minutes) after which all related data is purged.</li>
+                    </ul>
+                    </p>
+
+                    <h2><i class="fas fa-eye"></i> Information We (Don't) Collect</h2>
+                    <p>We minimize data collection to the absolute bare essentials:</p>
+                    <ul>
+                        <li><strong>Files & Text:</strong> Encrypted during transit. We never see the contents.</li>
+                        <li><strong>Recipient Details:</strong> Email addresses provided for OTP delivery are used
+                            solely for that purpose and are not stored in any permanent database.</li>
+                        <li><strong>Usage Logs:</strong> We log IP addresses and basic browser metadata for security
+                            (anti-abuse) and optional <strong>Geo-Logging</strong> (City/Country) to help admins detect
+                            unauthorized access patterns. This data is rotated frequently.</li>
+                    </ul>
+
+                    <h2><i class="fas fa-lock"></i> Data Security & Encryption</h2>
+                    <p>Your security is hard-coded into every layer of Sharemate:</p>
+                    <ul>
+                        <li><strong>Local Encryption:</strong> Files are often encrypted locally or at the edge before
+                            hitting our temporary buffers.</li>
+                        <li><strong>Telegram Tunneling:</strong> Static file uploads are stored temporarily using the
+                            Telegram Bot API as a secure, encrypted buffer. They inherit Telegram's robust security
+                            infrastructure.</li>
+                        <li><strong>Access Controls:</strong> Enforced by one-time passcodes (OTP) and system-level
+                            blocking of dangerous file extensions (e.g., .exe, .env, .bat).</li>
+                    </ul>
+
+                    <h2><i class="fas fa-server"></i> Third-Party Policy</h2>
+                    <p>We utilize trusted infrastructure to maintain our high performance:</p>
+                    <ul>
+                        <li><strong>Telegram API:</strong> For secure, temporary cloud storage of static files.</li>
+                        <li><strong>Brevo / Gmail:</strong> For reliable delivery of OTP and session invites.</li>
+                        <li><strong>Google AdSense:</strong> To support the free version of our service. Ads are served
+                            based on standard web practices.</li>
+                    </ul>
+
+                    <h2><i class="fas fa-edit"></i> Policy Updates</h2>
+                    <p>As we add new features (like our recent Admin Controls and Bidirectional Tunneling), we update
+                        this policy. We recommend checking back whenever you see a <strong>Version Update</strong>
+                        notification.</p>
+
+                    <h2><i class="fas fa-envelope-open-text"></i> Contact Us</h2>
+                    <p>Questions about your data or security? Reach out to the team at:
+                        <br><br>
+                        <a href="mailto:agpappy186@gmail.com"
+                            style="font-size: 1.2rem; font-weight: 700;">agpappy186@gmail.com</a>
+                    </p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container">
+            <p>&copy; 2026 Sharemate. All Rights Reserved. Built for speed, secured for privacy.</p>
+        </div>
+    </footer>
+
+    <script>
+        // Intersection Observer for Premium Reveal Effect
+        const revealElements = document.querySelectorAll('.reveal');
+        const observerOptions = { threshold: 0.15, rootMargin: "0px 0px -50px 0px" };
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                    // Once visible, no need to observe anymore for a cleaner feel
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, observerOptions);
+
+        revealElements.forEach(el => observer.observe(el));
+    </script>
+</body>
+
+</html>

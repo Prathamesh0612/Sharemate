@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": [
+          "http://localhost:5173",
+          "http://localhost:5174",
+          "https://sharemate.vercel.app",
+          "https://sharemate.live"
+        ],
+        "methods": [
+          "GET",
+          "PUT",
+          "POST",
+          "DELETE",
+          "HEAD"
+        ],
+        "headers": [
+          "content-type",
+          "authorization"
+        ]
+      }
+    }
+  ]
+}

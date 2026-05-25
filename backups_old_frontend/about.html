@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>About Us - Sharemate</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/about.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <header class="reveal">
+        <a href="{{ url_for('upload_bp.index') }}" class="logo">Sharemate</a>
+        <nav class="navigation">
+            <a href="{{ url_for('upload_bp.index') }}">Main Page</a>
+            <a href="{{ url_for('upload_bp.service') }}">Service</a>
+            <a href="{{ url_for('upload_bp.team') }}">Team</a>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero-section">
+            <div class="container reveal">
+                <h1 class="hero-title">File Sharing, Redefined.</h1>
+                <p class="hero-intro">Sharemate is built on a simple idea: sharing should be secure, fast, and
+                    effortless. No accounts, no barriers—just pure, simple sharing.</p>
+            </div>
+        </section>
+
+        <section class="how-it-works-section">
+            <div class="container">
+                <h2 class="section-title reveal">Simplicity in Four Steps</h2>
+                <div class="steps-container">
+                    <div class="step reveal">
+                        <div class="step-icon">1</div>
+                        <h3>Select Your File</h3>
+                        <p>Choose any document, image, or video from your device.</p>
+                    </div>
+                    <div class="step reveal">
+                        <div class="step-icon">2</div>
+                        <h3>Enter Email</h3>
+                        <p>Provide the recipient's email. No sign-up needed, ever.</p>
+                    </div>
+                    <div class="step reveal">
+                        <div class="step-icon">3</div>
+                        <h3>Send Secure OTP</h3>
+                        <p>We email a secure One-Time Passcode to the recipient.</p>
+                    </div>
+                    <div class="step reveal">
+                        <div class="step-icon">4</div>
+                        <h3>Verify & Download</h3>
+                        <p>They use the OTP on our site to access the file instantly.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="features-section">
+            <div class="container">
+                <h2 class="section-title reveal">Powerful Features, Zero Hassle</h2>
+                <div class="features-grid">
+                    <div class="feature-card reveal">
+                        <div class="card-icon">🚀</div>
+                        <h3>No Sign-Up Required</h3>
+                        <p>Why waste time on registration? Just upload, enter an email, and share. It's that simple.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">🛡️</div>
+                        <h3>OTP Secured</h3>
+                        <p>Every share is protected. Only the person with access to the email can receive the OTP and
+                            download the file.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">⚡</div>
+                        <h3>Fast & Efficient</h3>
+                        <p>Our streamlined process means your files are sent and received in seconds, not minutes.</p>
+                    </div>
+                    <div class="feature-card reveal">
+                        <div class="card-icon">⏳</div>
+                        <h3>Temporary & Private</h3>
+                        <p>Links and files are temporary. We respect your privacy by not storing data permanently.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="cta-section">
+            <div class="container reveal">
+                <h2>Ready to Share Securely?</h2>
+                <p>Experience the simplest way to share files. Get started now.</p>
+                <a href="{{ url_for('upload_bp.index') }}" class="cta-button">Go to Main Page</a>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>&copy; 2025 Sharemate. All Rights Reserved.</p>
+    </footer>
+
+    <script>
+        // JavaScript for Scroll-Triggered Animations
+        const revealElements = document.querySelectorAll('.reveal');
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                    // Optional: stop observing once it's visible
+                    // observer.unobserve(entry.target);
+                }
+            });
+        }, {
+            threshold: 0.1 // Trigger when 10% of the element is visible
+        });
+
+        revealElements.forEach(element => {
+            observer.observe(element);
+        });
+    </script>
+</body>
+
+</html>

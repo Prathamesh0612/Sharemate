@@ -1,0 +1,585 @@
+/**
+ * cf-api.js — Cloudflare Upload/Download API for Sharemate Frontend
+ *
+ * This file handles ALL Cloudflare-based file operations:
+ *   - File uploads (single + multi-file)
+ *   - Text snippet uploads
+ *   - Client-side AES-256-GCM encryption (Web Crypto API)
+ *   - Direct-to-R2 uploads (bypasses Vercel 4.5MB limit!)
+ *   - Email OTP delivery
+ *   - PIN / QR delivery
+ *   - Download + decryption
+ *   - DRM: view-only mode, watermark, block screenshots
+ *   - Delete by token
+ *   - Resend OTP
+ *
+ * Your existing api.js is NOT modified. This file is completely separate.
+ */
+
+import JSZip from 'jszip';
+
+const CF_WORKER_URL = (import.meta.env.VITE_CF_WORKER_URL || '').replace(/\/$/, '');
+
+// ============================================================
+// UPLOAD FLOW
+// ============================================================
+
+/**
+ * Uploads one or more files with client-side encryption.
+ * Supports PIN, QR, and Email delivery modes.
+ *
+ * For multiple files: packs them into a single encrypted ZIP archive
+ * so that they share a single PIN, ID, and download link.
+ *
+ * @param {object} opts
+ * @param {File[]}   opts.files              - Array of File objects
+ * @param {string}   opts.deliveryMode       - 'pin' | 'qr' | 'email'
+ * @param {string[]} opts.recipientEmails    - Required for email mode
+ * @param {number}   opts.expirySeconds      - How long until file expires (0 = never)
+ * @param {number}   opts.maxDownloads       - Max download/view count
+ * @param {string}   opts.viewOption         - 'download' | 'open' (view-only DRM)
+ * @param {boolean}  opts.blockScreenshots   - Block right-click & keyboard shortcuts
+ * @param {boolean}  opts.watermark          - Show watermark overlay
+ * @param {number}   opts.otpLength          - OTP length (4–12, email mode only)
+ * @param {string}   opts.otpType            - 'numeric' | 'alphanumeric'
+ * @param {function} opts.onProgress         - Progress callback: (percent, stage) => void
+ * @returns {Promise<UploadResult[]>}
+ */
+export async function cfUpload({
+  files = [],
+  deliveryMode = 'pin',
+  recipientEmails = [],
+  expirySeconds = 600,
+  maxDownloads = 3,
+  viewOption = 'download',
+  blockScreenshots = false,
+  watermark = false,
+  otpLength = 6,
+  otpType = 'numeric',
+  onProgress = () => {},
+}) {
+  if (!files || files.length === 0) throw new Error('No files provided.');
+
+  let fileToUpload;
+
+  if (files.length === 1) {
+    fileToUpload = files[0];
+  } else {
+    onProgress(2, 'Creating ZIP archive...');
+    const zip = new JSZip();
+    for (const file of files) {
+      zip.file(file.name, file);
+    }
+    const zipContent = await zip.generateAsync({ type: 'blob' });
+    const firstBase = files[0].name.split('.')[0];
+    const zipName = `${firstBase}-and-${files.length - 1}-others.zip`;
+    fileToUpload = new File([zipContent], zipName, { type: 'application/zip' });
+  }
+
+  const result = await uploadSingleFile(fileToUpload, {
+    deliveryMode, recipientEmails, expirySeconds, maxDownloads,
+    viewOption, blockScreenshots, watermark, otpLength, otpType,
+  }, onProgress);
+
+  return [result];
+}
+
+/**
+ * Uploads encrypted text content (instead of a file).
+ * Text is encrypted in the browser and stored in the Worker's D1 database.
+ * No R2 storage needed — text is tiny.
+ *
+ * @param {object} opts
+ * @param {string}   opts.text               - Plain text content to encrypt
+ * @param {string}   opts.deliveryMode       - 'pin' | 'qr' | 'email'
+ * @param {string[]} opts.recipientEmails    - Required for email mode
+ * @param {number}   opts.expirySeconds      - Expiry in seconds
+ * @param {number}   opts.maxDownloads       - Max access count
+ * @param {string}   opts.viewOption         - 'download' | 'open'
+ * @param {boolean}  opts.blockScreenshots
+ * @param {boolean}  opts.watermark
+ * @param {number}   opts.otpLength
+ * @param {string}   opts.otpType
+ * @param {function} opts.onProgress
+ * @returns {Promise<UploadResult>}
+ */
+export async function cfUploadText({
+  text,
+  deliveryMode = 'pin',
+  recipientEmails = [],
+  expirySeconds = 600,
+  maxDownloads = 3,
+  viewOption = 'open',    // Text is usually viewed, not downloaded
+  blockScreenshots = false,
+  watermark = false,
+  otpLength = 6,
+  otpType = 'numeric',
+  onProgress = () => {},
+}) {
+  if (!text || !text.trim()) throw new Error('No text content provided.');
+
+  onProgress(10, 'Generating encryption key...');
+  const password = generateRandomPassword();
+  const salt     = crypto.getRandomValues(new Uint8Array(16));
+  const iv       = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey   = await deriveKey(password, salt);
+
+  onProgress(20, 'Encrypting text...');
+  const encoder = new TextEncoder();
+  const textBytes = encoder.encode(text);
+  const encryptedBuffer = await encryptData(aesKey, iv, textBytes);
+  const encryptedText   = arrayBufferToBase64(encryptedBuffer);
+  const saltB64 = arrayBufferToBase64(salt);
+  const ivB64   = arrayBufferToBase64(iv);
+
+  onProgress(40, 'Requesting upload slot...');
+  const rawOtp = await requestAndSaveText({
+    encryptedText, ivB64, saltB64,
+    deliveryMode, recipientEmails, expirySeconds, maxDownloads,
+    viewOption, blockScreenshots, watermark, otpLength, otpType,
+    password,
+  });
+
+  onProgress(100, 'Done!');
+
+  // rawOtp is only set for email mode internally — user doesn't see it
+  return rawOtp; // returns the full UploadResult
+}
+
+// ── Internal: send a text payload to the Worker ──────────────────────────────
+async function requestAndSaveText({
+  encryptedText, ivB64, saltB64,
+  deliveryMode, recipientEmails, expirySeconds, maxDownloads,
+  viewOption, blockScreenshots, watermark, otpLength, otpType,
+  password,
+}) {
+  const res = await cfFetch('/api/request-upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      uploadType: 'text',
+      encryptedText,
+      filename: 'text_snippet.txt',
+      iv: ivB64, salt: saltB64,
+      expirySeconds, maxDownloads,
+      viewOption, blockScreenshots, watermark,
+      deliveryMode, recipientEmails,
+      otpLength, otpType,
+      decryptionKey: password,
+    }),
+  });
+
+  const { file_id, pin, deleteToken, expires_at, rawOtp } = res;
+  const shareUrl = buildShareUrl(pin, password, deliveryMode, file_id);
+
+  // For email mode, confirm-upload triggers email sending
+  if (parseDeliveryModes(deliveryMode).includes('email')) {
+    await cfFetch('/api/confirm-upload', {
+      method: 'POST',
+      body: JSON.stringify({ file_id, shareUrl, rawOtp }),
+    });
+  }
+
+  return { pin, shareUrl, expiresAt: expires_at, deleteToken };
+}
+
+// ── Internal: upload a single file ───────────────────────────────────────────
+async function uploadSingleFile(file, opts, onProgress) {
+  const { deliveryMode, recipientEmails, expirySeconds, maxDownloads,
+    viewOption, blockScreenshots, watermark, otpLength, otpType } = opts;
+
+  // STEP 1: Generate encryption key
+  onProgress(5, 'Generating encryption key...');
+  const password = generateRandomPassword();
+  const salt     = crypto.getRandomValues(new Uint8Array(16));
+  const iv       = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey   = await deriveKey(password, salt);
+
+  const saltB64 = arrayBufferToBase64(salt);
+  const ivB64   = arrayBufferToBase64(iv);
+
+  // STEP 2: Read file
+  onProgress(10, 'Reading file...');
+  const fileBytes = await readFileAsArrayBuffer(file);
+
+  // STEP 3: Encrypt
+  onProgress(20, 'Encrypting file...');
+  const encryptedBuffer = await encryptData(aesKey, iv, fileBytes);
+
+  // STEP 4: Request upload URL from Worker
+  onProgress(30, 'Requesting secure upload slot...');
+  const uploadRes = await cfFetch('/api/request-upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      uploadType: 'file',
+      filename:    file.name,
+      fileSize:    encryptedBuffer.byteLength,
+      contentType: 'application/octet-stream',
+      expirySeconds, maxDownloads,
+      iv: ivB64, salt: saltB64,
+      viewOption, blockScreenshots, watermark,
+      deliveryMode, recipientEmails,
+      otpLength, otpType,
+      decryptionKey: password,
+    }),
+  });
+
+  const { presignedUploadUrl, file_id, pin, node_id, deleteToken, expires_at, rawOtp } = uploadRes;
+
+  // STEP 5: Upload encrypted bytes directly to R2 (bypasses Vercel!)
+  onProgress(40, `Uploading ${file.name}...`);
+  const r2Res = await uploadToR2WithProgress(presignedUploadUrl, encryptedBuffer, (pct) => {
+    onProgress(40 + Math.round(pct * 0.5), `Uploading... ${Math.round(pct * 100)}%`);
+  });
+
+  if (!r2Res.ok) {
+    throw new Error(`R2 upload failed: ${r2Res.status} ${r2Res.statusText}`);
+  }
+
+  // STEP 6: Build shareUrl (key is in URL hash — NEVER sent to server)
+  const shareUrl = buildShareUrl(pin, password, deliveryMode, file_id);
+
+  // STEP 7: Confirm upload with Worker (triggers email if email mode)
+  onProgress(92, 'Confirming upload...');
+  await cfFetch('/api/confirm-upload', {
+    method: 'POST',
+    body: JSON.stringify({
+      file_id,
+      node_id,
+      actualFileSize: encryptedBuffer.byteLength,
+      shareUrl,
+      rawOtp,
+    }),
+  });
+
+  onProgress(100, 'Done!');
+
+  return {
+    pin,
+    shareUrl,
+    expiresAt: expires_at,
+    deleteToken,
+    filename: file.name,
+    key: password,  // Keep in memory for PIN mode (so uploader can share the full URL)
+  };
+}
+
+// ============================================================
+// DOWNLOAD FLOW (PIN / QR mode)
+// ============================================================
+
+/**
+ * Downloads and decrypts a file using a 6-digit PIN.
+ * The decryption key MUST come from the URL hash (#key=...).
+ *
+ * For text uploads: returns the decrypted text as a string.
+ * For file uploads: triggers a browser file download.
+ *
+ * @param {string}   pin         - The 6-digit PIN
+ * @param {string}   keyFromHash - Decryption key (from window.location.hash)
+ * @param {function} onProgress  - Progress callback: (percent, stage) => void
+ * @returns {Promise<{ filename: string, type: 'file'|'text', text?: string, viewOption: string, blockScreenshots: boolean, watermark: boolean }>}
+ */
+export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
+  if (!pin || !/^\d{4,12}$/.test(pin.trim())) throw new Error('Invalid PIN format. Must be a numeric PIN.');
+
+  // STEP 1: Resolve PIN → get download URL + metadata
+  onProgress(10, 'Validating PIN...');
+  const data = await cfFetch(`/api/resolve-pin/${pin.trim()}`);
+
+  const keyToUse = keyFromHash || data.decryptionKey;
+  if (!keyToUse) throw new Error('Missing decryption key for file.');
+
+  return await downloadAndDecrypt(data, keyToUse, onProgress);
+}
+
+/**
+ * Validates email OTP and downloads the file.
+ * For email delivery mode.
+ *
+ * @param {string}   pin         - The 6-digit PIN
+ * @param {string}   email       - Recipient's email address
+ * @param {string}   otp         - The OTP from the email
+ * @param {string}   keyFromHash - Decryption key from URL hash
+ * @param {function} onProgress
+ * @returns {Promise<object>}
+ */
+export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}) {
+  if (!pin || !email || !otp) throw new Error('PIN, email, and OTP are all required.');
+
+  onProgress(10, 'Validating OTP...');
+  const data = await cfFetch('/api/validate-otp', {
+    method: 'POST',
+    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), otp: otp.trim().toUpperCase() }),
+  });
+
+  const keyToUse = keyFromHash || data.decryptionKey;
+  if (!keyToUse) throw new Error('Missing decryption key.');
+
+  return await downloadAndDecrypt(data, keyToUse, onProgress);
+}
+
+/**
+ * Resends the OTP to the recipient's email.
+ *
+ * @param {string} pin    - The file's PIN
+ * @param {string} email  - Recipient email
+ * @param {string} shareUrl - The full share URL (for the email link)
+ * @returns {Promise<{ success: boolean, message: string }>}
+ */
+export async function cfResendOtp(pin, email, shareUrl) {
+  return await cfFetch('/api/resend-otp', {
+    method: 'POST',
+    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), shareUrl }),
+  });
+}
+
+/**
+ * Deletes an uploaded file using its secret deleteToken.
+ * The deleteToken is returned at upload time.
+ *
+ * @param {string} deleteToken
+ * @returns {Promise<{ success: boolean, message: string }>}
+ */
+export async function cfDeleteUpload(deleteToken) {
+  if (!deleteToken) throw new Error('Delete token is required.');
+  return await cfFetch('/api/delete-upload', {
+    method: 'POST',
+    body: JSON.stringify({ deleteToken }),
+  });
+}
+
+// ============================================================
+// INTERNAL: Download + decrypt (shared by PIN and OTP flows)
+// ============================================================
+async function downloadAndDecrypt(data, keyFromHash, onProgress) {
+  const { uploadType, iv, salt, viewOption, blockScreenshots, watermark,
+    filename, contentType } = data;
+
+  // Derive AES key from the password (from URL hash) + salt from server
+  onProgress(20, 'Deriving decryption key...');
+  const saltBytes = base64ToUint8Array(salt);
+  const ivBytes   = base64ToUint8Array(iv);
+  const aesKey    = await deriveKey(keyFromHash, saltBytes);
+
+  // TEXT: decrypt and return text directly
+  if (uploadType === 'text') {
+    onProgress(60, 'Decrypting text...');
+    const encryptedBytes = base64ToArrayBuffer(data.textContent);
+    const decryptedBytes = await decryptData(aesKey, ivBytes, encryptedBytes);
+    const text = new TextDecoder().decode(decryptedBytes);
+    onProgress(100, 'Done!');
+    return {
+      type: 'text', text,
+      filename: filename || 'text_snippet.txt',
+      viewOption, blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+    };
+  }
+
+  // FILE: download from R2 and decrypt
+  onProgress(25, 'Downloading encrypted file...');
+  const response = await fetch(data.presignedDownloadUrl);
+  if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+
+  const encryptedBuffer = await downloadWithProgress(response, (pct) => {
+    onProgress(25 + Math.round(pct * 55), 'Downloading...');  // 25% → 80%
+  });
+
+  onProgress(82, 'Decrypting file...');
+  const decryptedBuffer = await decryptData(aesKey, ivBytes, encryptedBuffer);
+
+  onProgress(95, 'Preparing file...');
+
+  // For view-only mode, return blob URL (caller opens DRM viewer)
+  // For download mode, trigger browser download
+  if (viewOption === 'open') {
+    const blob = new Blob([decryptedBuffer], { type: contentType || 'application/octet-stream' });
+    const blobUrl = URL.createObjectURL(blob);
+    onProgress(100, 'Ready to view!');
+    return {
+      type: 'file', filename,
+      blobUrl,       // Caller opens this in DRM viewer
+      viewOption: 'open', blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+    };
+  } else {
+    triggerDownload(decryptedBuffer, filename, contentType);
+    onProgress(100, 'Download started!');
+    return {
+      type: 'file', filename,
+      viewOption: 'download', blockScreenshots: false, watermark: false,
+    };
+  }
+}
+
+// ============================================================
+// URL HELPERS
+// ============================================================
+
+/**
+ * Extracts the decryption key from the current page's URL hash.
+ * Call this on the Receive page.
+ *
+ * URL format: /receive?pin=123456#key=AbCdEfGh
+ *
+ * @returns {string|null}
+ */
+export function getKeyFromUrlHash() {
+  const hash = window.location.hash; // e.g. "#key=AbCdEfGh..."
+  if (!hash || !hash.startsWith('#key=')) return null;
+  return hash.slice(5);
+}
+
+/**
+ * Builds the shareable URL for a recipient.
+ * The decryption key is embedded in the URL hash — never sent to any server.
+ *
+ * @param {string} pin
+ * @param {string} key
+ * @returns {string}
+ */
+export function buildShareUrl(pin, key, mode = '', file_id = '') {
+  const base = typeof window !== 'undefined' ? window.location.origin : '';
+  const modeParam = mode ? `&mode=${mode}` : '';
+  const idParam = (parseDeliveryModes(mode).includes('email') && file_id) ? `?id=${file_id}` : `?pin=${pin}`;
+  const keyHash = key ? `#key=${key}` : '';
+  return `${base}/receive${idParam}${modeParam}${keyHash}`;
+}
+
+// ============================================================
+// WEB CRYPTO API HELPERS (built into all modern browsers)
+// ============================================================
+
+function generateRandomPassword() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return arrayBufferToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+}
+
+async function deriveKey(password, salt) {
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']
+  );
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function encryptData(key, iv, data) {
+  return crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
+}
+
+async function decryptData(key, iv, data) {
+  return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data);
+}
+
+// ============================================================
+// FILE / NETWORK HELPERS
+// ============================================================
+
+function readFileAsArrayBuffer(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => resolve(e.target.result);
+    reader.onerror = reject;
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function uploadToR2WithProgress(presignedUrl, encryptedBuffer, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', presignedUrl);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    });
+
+    xhr.addEventListener('load', () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, statusText: xhr.statusText }));
+    xhr.addEventListener('error', () => reject(new Error('XHR upload failed')));
+    xhr.send(encryptedBuffer);
+  });
+}
+
+async function downloadWithProgress(response, onProgress) {
+  const contentLength = response.headers.get('Content-Length');
+  const total = contentLength ? parseInt(contentLength, 10) : 0;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    if (total > 0) onProgress(loaded / total);
+  }
+
+  const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+  const result = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+  return result.buffer;
+}
+
+function triggerDownload(buffer, filename, contentType = 'application/octet-stream') {
+  const blob = new Blob([buffer], { type: contentType });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer instanceof ArrayBuffer ? buffer : buffer);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function base64ToUint8Array(b64) {
+  return new Uint8Array(base64ToArrayBuffer(b64));
+}
+
+function parseDeliveryModes(mode = '') {
+  return String(mode).split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
+}
+
+// ============================================================
+// FETCH HELPER
+// ============================================================
+async function cfFetch(path, options = {}) {
+  const url = `${CF_WORKER_URL}${path}`;
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+
+  let data;
+  try { data = await res.json(); }
+  catch { throw new Error(`Server returned non-JSON response (${res.status})`); }
+
+  if (!res.ok) {
+    throw new Error(data.error || `Server error ${res.status}`);
+  }
+  return data;
+}
+

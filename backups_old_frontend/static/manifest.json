@@ -1,0 +1,16 @@
+{
+  "name": "Sharemate",
+  "short_name": "Sharemate",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#000000",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "../static/images/sharemate 1912.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    }
+  ]
+}
