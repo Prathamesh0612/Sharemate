@@ -1,14 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'react-qr-code';
 import { useNavigate } from 'react-router-dom';
 import {
     Mail, Send, QrCode, Hash, Plug, UploadCloud, Settings, X,
     File as FileIcon, CheckCircle, Copy, Trash2, Loader2, AlertCircle, ArrowRight,
-    Eye, EyeOff, Plus
+    Eye, EyeOff, Plus, Lock
 } from 'lucide-react';
-import { cfUpload, cfUploadText, cfDeleteUpload } from '../cf-api';
+import { cfUpload, cfUploadText, cfDeleteUpload, cfGetLimits } from '../cf-api';
 import AdGate from '../components/AdGate';
 import AdsterraBanner from '../components/AdsterraBanner';
+
+const formatBytes = (bytes, decimals = 2) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+};
 
 
 const tabs = [
@@ -61,6 +70,111 @@ const Upload = () => {
 
     // Ad-Gate (Ad-Wall) states
     const [adGateOpen, setAdGateOpen] = useState(false);
+
+    // Daily limits & Turnstile states
+    const [limits, setLimits] = useState(null);
+    const [showMobileLimits, setShowMobileLimits] = useState(false);
+    const [turnstileToken, setTurnstileToken] = useState(null);
+    const [turnstileLoaded, setTurnstileLoaded] = useState(false);
+    const [turnstileWidgetId, setTurnstileWidgetId] = useState(null);
+    const turnstileRef = useRef(null);
+
+    // Fetch daily stats and capacity limits on mount
+    useEffect(() => {
+        const fetchLimits = async () => {
+            try {
+                const data = await cfGetLimits();
+                setLimits(data);
+                
+                // If email delivery is disabled today, shift to PIN mode
+                if (data?.global?.emailsSentToday >= 240 && activeTab === 'email') {
+                    setActiveTab('pin');
+                }
+            } catch (e) {
+                console.error("Failed to load limits", e);
+            }
+        };
+        fetchLimits();
+    }, []);
+
+    // Large File Enforcements: Files > 250 MB force 1 hour expiry & 1 max download limit
+    useEffect(() => {
+        const totalSize = uploadType === 'file' ? files.reduce((acc, f) => acc + f.size, 0) : 0;
+        if (totalSize > 250 * 1024 * 1024) {
+            setExpiryDays(0);
+            setExpiryHours(1);
+            setExpiryMinutes(0);
+            setExpirySeconds(0);
+            setMaxDownloads(1);
+        }
+    }, [files, uploadType]);
+
+    // Calculate dynamic values for Turnstile check
+    const totalSize = uploadType === 'file' ? files.reduce((acc, f) => acc + f.size, 0) : 0;
+    const isLargeFile = totalSize > 250 * 1024 * 1024;
+    const exceedsGlobalMax = totalSize > 2000 * 1024 * 1024; // 2GB Verified limit
+
+    const finalEmails = [...emails];
+    if (emailInput.trim()) {
+        const val = emailInput.trim().toLowerCase();
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val) && !finalEmails.includes(val)) {
+            finalEmails.push(val);
+        }
+    }
+    const requiresTurnstile = isLargeFile || activeTab === 'email' || finalEmails.length > 0;
+    const isLocked = requiresTurnstile && !turnstileToken;
+
+    // Load Turnstile script dynamically if required
+    useEffect(() => {
+        if (!requiresTurnstile) {
+            setTurnstileToken(null);
+            if (turnstileWidgetId && window.turnstile) {
+                try { window.turnstile.remove(turnstileWidgetId); } catch(e){}
+                setTurnstileWidgetId(null);
+            }
+            return;
+        }
+
+        if (!window.turnstile) {
+            if (!document.getElementById('cloudflare-turnstile-script')) {
+                const script = document.createElement('script');
+                script.id = 'cloudflare-turnstile-script';
+                script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async = true;
+                script.defer = true;
+                script.onload = () => {
+                    setTurnstileLoaded(true);
+                };
+                document.body.appendChild(script);
+            }
+        } else {
+            setTurnstileLoaded(true);
+        }
+    }, [requiresTurnstile]);
+
+    // Explicitly render Turnstile widget when DOM node is ready
+    useEffect(() => {
+        if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
+            turnstileRef.current.innerHTML = '';
+            try {
+                const wId = window.turnstile.render(turnstileRef.current, {
+                    sitekey: limits?.turnstileSiteKey || '1x00000000000000000000AA',
+                    callback: (token) => {
+                        setTurnstileToken(token);
+                    },
+                    'expired-callback': () => {
+                        setTurnstileToken(null);
+                    },
+                    'error-callback': () => {
+                        setTurnstileToken(null);
+                    }
+                });
+                setTurnstileWidgetId(wId);
+            } catch (e) {
+                console.error('Failed to render Turnstile widget:', e);
+            }
+        }
+    }, [turnstileLoaded, limits, requiresTurnstile]);
 
     // Update document title for SEO replacement
     useEffect(() => {
@@ -179,6 +293,26 @@ const Upload = () => {
             return;
         }
 
+        // Capacity and verification checks
+        if (uploadType === 'file') {
+            const totalSize = files.reduce((acc, f) => acc + f.size, 0);
+            if (totalSize > 2000 * 1024 * 1024) {
+                setError('Human verification permits upload payloads up to 2 GB max. Please remove some files.');
+                setLoading(false);
+                return;
+            }
+            if (totalSize > 250 * 1024 * 1024 && !turnstileToken) {
+                setError('Please complete the Turnstile captcha to verify your large upload.');
+                setLoading(false);
+                return;
+            }
+        }
+        if (modes.includes('email') && !turnstileToken) {
+            setError('Please complete the Turnstile captcha to verify your email delivery request.');
+            setLoading(false);
+            return;
+        }
+
         setLoading(true);
         setError('');
 
@@ -199,6 +333,7 @@ const Upload = () => {
                     watermark,
                     otpLength: Number(otpLength),
                     otpType,
+                    turnstileToken,
                 });
                 result = {
                     status: 'success',
@@ -219,6 +354,7 @@ const Upload = () => {
                     watermark,
                     otpLength: Number(otpLength),
                     otpType,
+                    turnstileToken,
                 });
                 
                 // For successData, use the first file's results
@@ -430,6 +566,103 @@ const Upload = () => {
                     <div className="glass rounded-2xl p-4">
                         <p className="text-xs text-gray-500 leading-relaxed">🔒 Files auto-delete after download or expiry.</p>
                     </div>
+
+                    {/* Server Capacity Limits Dashboard */}
+                    {limits && (
+                        <div className="glass rounded-2xl p-5 space-y-4">
+                            <div className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5 border-b border-white/5 pb-2">
+                                <Settings size={13} className="text-indigo-400" />
+                                <span>Server Resources</span>
+                            </div>
+                            
+                            {/* Email usage */}
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-[10px] font-semibold text-gray-400">
+                                    <span>Emails Sent</span>
+                                    <span className={limits.global.emailsSentToday >= 240 ? "text-red-400" : "text-emerald-400"}>
+                                        {limits.global.emailsSentToday}/240
+                                    </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                    <div 
+                                        className={`h-full rounded-full transition-all duration-500 ${limits.global.emailsSentToday >= 240 ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"}`}
+                                        style={{ width: `${Math.min(100, (limits.global.emailsSentToday / 240) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Global daily bandwidth usage */}
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-[10px] font-semibold text-gray-400">
+                                    <span>Daily Bandwidth</span>
+                                    <span>
+                                        {formatBytes(limits.global.uploadsBytesToday)}/6.0 GB
+                                    </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                    <div 
+                                        className="h-full rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]"
+                                        style={{ width: `${Math.min(100, (limits.global.uploadsBytesToday / (6.0 * 1024 * 1024 * 1024)) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Daily uploads count */}
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-[10px] font-semibold text-gray-400">
+                                    <span>Daily Uploads</span>
+                                    <span>
+                                        {limits.global.uploadsToday}/300
+                                    </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                    <div 
+                                        className="h-full rounded-full bg-violet-500 shadow-[0_0_8px_rgba(139,92,246,0.5)]"
+                                        style={{ width: `${Math.min(100, (limits.global.uploadsToday / 300) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Large Uploads count */}
+                            <div className="space-y-1">
+                                <div className="flex justify-between text-[10px] font-semibold text-gray-400">
+                                    <span>Large Uploads (&gt;250MB)</span>
+                                    <span>
+                                        {limits.global.largeUploadsToday}/8
+                                    </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                    <div 
+                                        className="h-full rounded-full bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+                                        style={{ width: `${Math.min(100, (limits.global.largeUploadsToday / 8) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Storage Nodes Capacity */}
+                            {limits.nodes && limits.nodes.length > 0 && (
+                                <div className="space-y-2.5 pt-2 border-t border-white/5">
+                                    <div className="text-[8px] uppercase font-black tracking-widest text-gray-500">Storage Node Margins</div>
+                                    {limits.nodes.map((node, index) => (
+                                        <div key={node.nodeId} className="space-y-1">
+                                            <div className="flex justify-between text-[9px] font-bold text-gray-400">
+                                                <span>Node {index + 1} ({node.nodeId.substring(0, 5)})</span>
+                                                <span className={node.isActive ? "text-indigo-400" : "text-red-400"}>
+                                                    {formatBytes(node.bytesUsed)}/{formatBytes(node.bytesLimit)}
+                                                </span>
+                                            </div>
+                                            <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                                                <div 
+                                                    className={`h-full rounded-full transition-all ${node.isActive ? "bg-indigo-500 shadow-[0_0_6px_rgba(99,102,241,0.4)]" : "bg-red-500"}`}
+                                                    style={{ width: `${Math.min(100, (node.bytesUsed / node.bytesLimit) * 100)}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {/* Main Form */}
@@ -466,14 +699,26 @@ const Upload = () => {
                     <div className="flex w-full bg-black/40 backdrop-blur-md rounded-2xl p-1 mb-5 gap-0.5 relative">
                         {tabs.map((tab) => {
                             const active = activeTab === tab.id;
+                            const isEmailDisabled = tab.id === 'email' && limits?.global?.emailsSentToday >= 240;
                             return (
                                 <button
                                     key={tab.id}
-                                    onClick={() => { setActiveTab(tab.id); setError(''); }}
-                                    className={`flex-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-2.5 sm:py-2 px-0.5 rounded-xl text-[10px] sm:text-xs font-medium transition-colors duration-300 relative z-10 ${active
-                                            ? 'text-white'
-                                            : 'text-gray-500 hover:text-gray-300'
-                                        }`}
+                                    disabled={isEmailDisabled}
+                                    onClick={() => { 
+                                        if (isEmailDisabled) {
+                                            setError("Daily email delivery limit reached for this server. Please use PIN or QR code mode instead.");
+                                            return;
+                                        }
+                                        setActiveTab(tab.id); 
+                                        setError(''); 
+                                    }}
+                                    className={`flex-1 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 py-2.5 sm:py-2 px-0.5 rounded-xl text-[10px] sm:text-xs font-medium transition-all duration-300 relative z-10 ${
+                                        isEmailDisabled
+                                            ? 'opacity-30 cursor-not-allowed text-gray-700'
+                                            : active
+                                                ? 'text-white'
+                                                : 'text-gray-500 hover:text-gray-300'
+                                    }`}
                                 >
                                     {active && (
                                         <div
@@ -746,9 +991,137 @@ const Upload = () => {
                                 </div>
                             )}
 
+                            {/* Human Verification (Turnstile) */}
+                            {requiresTurnstile && (
+                                <div className="flex flex-col items-center justify-center my-5 p-5 border border-dashed border-[#3b5af2]/30 rounded-2xl bg-[#3b5af2]/5 backdrop-blur-sm relative overflow-hidden group">
+                                    <div className="absolute top-0 left-0 w-2 h-full bg-[#3b5af2]/40" />
+                                    <p className="text-xs font-semibold text-gray-200 mb-2.5 flex items-center gap-1.5">
+                                        <AlertCircle size={14} className="text-blue-400 animate-pulse" />
+                                        <span>Security Captcha Verification Required</span>
+                                    </p>
+                                    <p className="text-[10px] text-gray-500 mb-4 max-w-md text-center leading-relaxed">
+                                        {isLargeFile 
+                                            ? `Large file uploads (${formatBytes(totalSize)} > 250 MB) require safety verification to prevent automated abuse.`
+                                            : "Email delivery mode requires human verification to protect recipient mailboxes from spam bots."
+                                        }
+                                    </p>
+                                    <div ref={turnstileRef} className="min-h-[65px] flex items-center justify-center"></div>
+                                </div>
+                            )}
+
+                            {/* Mobile Collapsible Server Capacity Limits */}
+                            {limits && (
+                                <div className="lg:hidden mt-4 border border-white/5 rounded-2xl bg-white/5 overflow-hidden">
+                                    <button 
+                                        type="button"
+                                        onClick={() => setShowMobileLimits(!showMobileLimits)}
+                                        className="w-full flex justify-between items-center px-4 py-3 text-xs font-bold text-gray-400 hover:text-white transition-colors"
+                                    >
+                                        <span className="flex items-center gap-1.5">
+                                            <Settings size={12} className="text-indigo-400" />
+                                            System Storage & Emails
+                                        </span>
+                                        <span className="text-[10px] text-indigo-400 font-black uppercase tracking-wider">
+                                            {showMobileLimits ? "Hide Limits" : "Show Limits"}
+                                        </span>
+                                    </button>
+                                    {showMobileLimits && (
+                                        <div className="px-4 pb-4 pt-1 space-y-3.5 border-t border-white/5 bg-black/10">
+                                            {/* Email usage */}
+                                            <div className="space-y-1">
+                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
+                                                    <span>Emails Sent</span>
+                                                    <span className={limits.global.emailsSentToday >= 240 ? "text-red-400" : "text-emerald-400"}>
+                                                        {limits.global.emailsSentToday}/240
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className={`h-full rounded-full transition-all duration-500 ${limits.global.emailsSentToday >= 240 ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"}`}
+                                                        style={{ width: `${Math.min(100, (limits.global.emailsSentToday / 240) * 100)}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Global daily bandwidth usage */}
+                                            <div className="space-y-1">
+                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
+                                                    <span>Daily Bandwidth</span>
+                                                    <span>
+                                                        {formatBytes(limits.global.uploadsBytesToday)}/6.0 GB
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className="h-full rounded-full bg-blue-500"
+                                                        style={{ width: `${Math.min(100, (limits.global.uploadsBytesToday / (6.0 * 1024 * 1024 * 1024)) * 100)}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Daily uploads count */}
+                                            <div className="space-y-1">
+                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
+                                                    <span>Daily Uploads</span>
+                                                    <span>
+                                                        {limits.global.uploadsToday}/300
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className="h-full rounded-full bg-violet-500"
+                                                        style={{ width: `${Math.min(100, (limits.global.uploadsToday / 300) * 100)}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Large Uploads count */}
+                                            <div className="space-y-1">
+                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
+                                                    <span>Large Uploads (&gt;250MB)</span>
+                                                    <span>
+                                                        {limits.global.largeUploadsToday}/8
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                                    <div 
+                                                        className="h-full rounded-full bg-amber-500"
+                                                        style={{ width: `${Math.min(100, (limits.global.largeUploadsToday / 8) * 100)}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Storage Node statuses */}
+                                            {limits.nodes && limits.nodes.length > 0 && (
+                                                <div className="space-y-2.5 pt-2 border-t border-white/5">
+                                                    <div className="text-[8px] uppercase font-black tracking-widest text-gray-500">Storage Node Margins</div>
+                                                    {limits.nodes.map((node, index) => (
+                                                        <div key={node.nodeId} className="space-y-1">
+                                                            <div className="flex justify-between text-[9px] font-bold text-gray-400">
+                                                                <span>Node {index + 1} ({node.nodeId.substring(0, 5)})</span>
+                                                                <span className={node.isActive ? "text-indigo-400" : "text-red-400"}>
+                                                                    {formatBytes(node.bytesUsed)}/{formatBytes(node.bytesLimit)}
+                                                                </span>
+                                                            </div>
+                                                            <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                                                                <div 
+                                                                    className={`h-full rounded-full transition-all ${node.isActive ? "bg-indigo-500" : "bg-red-500"}`}
+                                                                    style={{ width: `${Math.min(100, (node.bytesUsed / node.bytesLimit) * 100)}%` }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Bottom Actions */}
                             <div className="mt-6 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4">
                                 <button
+                                    type="button"
                                     onClick={() => setShowAdvanced(true)}
                                     className="w-full sm:w-auto flex items-center justify-center gap-2 text-xs text-gray-400 hover:text-white transition-all px-4 py-3 rounded-2xl border border-white/10 hover:bg-white/5"
                                 >
@@ -756,22 +1129,41 @@ const Upload = () => {
                                     <span>Advanced Security</span>
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={handleUpload}
-                                    disabled={loading || activeTab === 'telegram'}
-                                    className={`w-full sm:w-auto flex items-center gap-2 text-sm px-8 py-4 justify-center transition-all ${activeTab === 'telegram'
+                                    disabled={loading || activeTab === 'telegram' || exceedsGlobalMax || isLocked}
+                                    className={`w-full sm:w-auto flex items-center gap-2 text-sm px-8 py-4 justify-center transition-all ${
+                                        activeTab === 'telegram'
                                             ? 'bg-amber-500/5 border border-amber-500/20 text-amber-500/60 cursor-not-allowed rounded-2xl'
-                                            : 'btn-primary disabled:opacity-50'
-                                        }`}
+                                            : exceedsGlobalMax
+                                                ? 'bg-red-500/10 border border-red-500/20 text-red-500/60 cursor-not-allowed rounded-2xl font-bold'
+                                                : isLocked
+                                                    ? 'bg-amber-500/10 border border-amber-500/20 text-amber-500/60 cursor-not-allowed rounded-2xl font-bold'
+                                                    : 'btn-primary disabled:opacity-50'
+                                    }`}
                                 >
                                     {loading ? (
                                         <Loader2 size={16} className="animate-spin" />
                                     ) : activeTab === 'telegram' ? (
                                         <AlertCircle size={16} />
+                                    ) : exceedsGlobalMax ? (
+                                        <AlertCircle size={16} />
+                                    ) : isLocked ? (
+                                        <Lock size={16} />
                                     ) : (
                                         <UploadCloud size={16} />
                                     )}
                                     <span className="font-bold uppercase tracking-widest text-[11px]">
-                                        {loading ? 'Uploading...' : activeTab === 'telegram' ? 'Under Maintenance' : 'Upload & Secure'}
+                                        {loading 
+                                            ? 'Uploading...' 
+                                            : activeTab === 'telegram' 
+                                                ? 'Under Maintenance' 
+                                                : exceedsGlobalMax
+                                                    ? 'Payload Exceeds 2GB'
+                                                    : isLocked
+                                                        ? 'Verify to Upload'
+                                                        : 'Upload & Secure'
+                                        }
                                     </span>
                                 </button>
                             </div>
@@ -926,11 +1318,24 @@ const Upload = () => {
                                         <span className="text-[10px] uppercase font-black tracking-widest">File Expiry and Management</span>
                                     </div>
 
+                                    {isLargeFile && (
+                                        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-start gap-3">
+                                            <AlertCircle size={16} className="mt-0.5 flex-shrink-0 animate-pulse" />
+                                            <div className="text-xs">
+                                                <p className="font-bold uppercase tracking-wider text-[9px] mb-0.5">Payload Protection Active</p>
+                                                <p className="text-gray-300 font-medium text-[11px] leading-relaxed">
+                                                    Files larger than 250 MB are restricted to a maximum 1-hour expiry and 1 download access for server capacity and cost conservation.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     {/* Download / Access Limit */}
                                     <div className="space-y-1.5">
                                         <label className="text-[10px] text-gray-500 uppercase font-black tracking-wider block">Access Limit</label>
                                         <select
-                                            className="neo-input py-3 text-sm w-full"
+                                            disabled={isLargeFile}
+                                            className={`neo-input py-3 text-sm w-full ${isLargeFile ? 'opacity-50 cursor-not-allowed bg-black/40' : ''}`}
                                             value={maxDownloads}
                                             onChange={(e) => setMaxDownloads(Number(e.target.value))}
                                         >
@@ -949,10 +1354,11 @@ const Upload = () => {
                                             { label: 'Sec', state: expirySeconds, set: setExpirySeconds },
                                         ].map((item) => (
                                             <div key={item.label} className="group relative">
-                                                <div className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-white/5 border border-white/5 group-focus-within:border-emerald-500/50 transition-all">
+                                                <div className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-white/5 border border-white/5 group-focus-within:border-emerald-500/50 transition-all ${isLargeFile ? 'opacity-50 cursor-not-allowed' : ''}`}>
                                                     <input
                                                         type="number"
-                                                        className="bg-transparent border-none text-white text-lg font-bold text-center w-full focus:outline-none placeholder-gray-700"
+                                                        disabled={isLargeFile}
+                                                        className={`bg-transparent border-none text-white text-lg font-bold text-center w-full focus:outline-none placeholder-gray-700 ${isLargeFile ? 'cursor-not-allowed text-gray-500' : ''}`}
                                                         value={item.state}
                                                         onChange={(e) => item.set(Number(e.target.value))}
                                                         min="0"

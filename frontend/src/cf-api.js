@@ -185,7 +185,7 @@ async function requestAndSaveText({
 // ── Internal: upload a single file ───────────────────────────────────────────
 async function uploadSingleFile(file, opts, onProgress) {
   const { deliveryMode, recipientEmails, expirySeconds, maxDownloads,
-    viewOption, blockScreenshots, watermark, otpLength, otpType } = opts;
+    viewOption, blockScreenshots, watermark, otpLength, otpType, turnstileToken } = opts;
 
   // STEP 1: Generate encryption key
   onProgress(5, 'Generating encryption key...');
@@ -219,7 +219,7 @@ async function uploadSingleFile(file, opts, onProgress) {
       viewOption, blockScreenshots, watermark,
       deliveryMode, recipientEmails,
       otpLength, otpType,
-      decryptionKey: password,
+      turnstileToken,
     }),
   });
 
@@ -301,13 +301,18 @@ export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
  * @param {function} onProgress
  * @returns {Promise<object>}
  */
-export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}) {
-  if (!pin || !email || !otp) throw new Error('PIN, email, and OTP are all required.');
+export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}, token = null) {
+  if (!pin || !email || (!otp && !token)) throw new Error('PIN, email, and OTP or Token are all required.');
 
-  onProgress(10, 'Validating OTP...');
+  onProgress(10, 'Validating Credentials...');
   const data = await cfFetch('/api/validate-otp', {
     method: 'POST',
-    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), otp: otp.trim().toUpperCase() }),
+    body: JSON.stringify({ 
+      pin: pin.trim(), 
+      email: email.trim().toLowerCase(), 
+      otp: otp ? otp.trim().toUpperCase() : undefined,
+      token
+    }),
   });
 
   const keyToUse = keyFromHash || data.decryptionKey;
@@ -579,5 +584,9 @@ async function cfFetch(path, options = {}) {
     throw new Error(data.error || `Server error ${res.status}`);
   }
   return data;
+}
+
+export async function cfGetLimits() {
+  return await cfFetch('/api/limits');
 }
 

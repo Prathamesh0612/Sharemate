@@ -19,9 +19,10 @@ database_id = "04fafbe0-ece3-456b-b6cd-97c813b338d6"
 crons = ["0 * * * *"]
 
 # ============================================================
-# ENVIRONMENT VARIABLES (Managed by Doppler)
+# ENVIRONMENT VARIABLES
 # ============================================================
-
+[vars]
+TURNSTILE_SITE_KEY = "0x4AAAAAADW1ZGdGr1xg-L7l"
 
 # ============================================================
 # SECRETS — Set these with `npx wrangler secret put SECRET_NAME`

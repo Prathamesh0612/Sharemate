@@ -5,7 +5,7 @@ import {
     Loader2, AlertCircle, X, FileIcon, Eye, Lock, Shield, Droplets, ArrowLeft
 } from 'lucide-react';
 
-import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash } from '../cf-api';
+import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits } from '../cf-api';
 import AdGate from '../components/AdGate';
 import AdsterraBanner from '../components/AdsterraBanner';
 
@@ -16,6 +16,8 @@ const tabs = [
     { id: 'telegram', icon: <Send size={15} />,  label: 'Telegram' },
     { id: 'connect',  icon: <Plug size={15} />,  label: 'Connect'  },
 ];
+
+const CONNECT_PIN_LENGTH = 6;
 
 // ── DRM Viewer Modal ──────────────────────────────────────────────────────────
 const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCount, onClose }) => {
@@ -111,9 +113,14 @@ const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCo
                                 </span>
                             )}
                         </div>
-                        <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mt-1">
-                             Session Access: {remainingCount} left
-                        </p>
+                        <div className="flex items-center gap-2 mt-1">
+                            <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest">
+                                 Session Access: {remainingCount} left
+                            </p>
+                            <span className="text-[8px] text-gray-500 italic font-medium hidden sm:inline">
+                                 (Screenshots blocked where supported; physical capture is still possible)
+                            </span>
+                        </div>
                     </div>
                 </div>
                 <div className="flex items-center gap-4">
@@ -276,6 +283,11 @@ const Receive = () => {
     // ── Resend OTP ─────────────────────────────────────────────────────────────
     const [resendLoading, setResendLoading] = useState(false);
     const [resendMsg,     setResendMsg]     = useState('');
+    const [limits, setLimits] = useState(null);
+    const [turnstileToken, setTurnstileToken] = useState(null);
+    const [turnstileLoaded, setTurnstileLoaded] = useState(false);
+    const [turnstileWidgetId, setTurnstileWidgetId] = useState(null);
+    const turnstileRef = useRef(null);
 
     // ── Connect tab ──
     const [connectPin, setConnectPin] = useState('');
@@ -283,6 +295,41 @@ const Receive = () => {
     // Ad-Gate (Ad-Wall) states
     const [adGateOpen, setAdGateOpen] = useState(false);
     const [adGateAction, setAdGateAction] = useState(''); // 'validate' | 'pin'
+
+    useEffect(() => {
+        cfGetLimits().then(setLimits).catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        if (!window.turnstile) {
+            if (!document.getElementById('cloudflare-turnstile-script')) {
+                const script = document.createElement('script');
+                script.id = 'cloudflare-turnstile-script';
+                script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async = true;
+                script.defer = true;
+                script.onload = () => setTurnstileLoaded(true);
+                document.body.appendChild(script);
+            }
+        } else {
+            setTurnstileLoaded(true);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (activeTab !== 'email' || !turnstileLoaded || !window.turnstile || !turnstileRef.current || turnstileWidgetId) return;
+        try {
+            const widgetId = window.turnstile.render(turnstileRef.current, {
+                sitekey: limits?.turnstileSiteKey || '1x00000000000000000000AA',
+                callback: (token) => setTurnstileToken(token),
+                'expired-callback': () => setTurnstileToken(null),
+                'error-callback': () => setTurnstileToken(null),
+            });
+            setTurnstileWidgetId(widgetId);
+        } catch (e) {
+            console.error('Failed to render Turnstile widget:', e);
+        }
+    }, [activeTab, turnstileLoaded, limits, turnstileWidgetId]);
 
     // ── Form helpers ───────────────────────────────────────────────────────────
     const resetForm = () => {
@@ -336,28 +383,79 @@ const Receive = () => {
         }
     }, [blockScreenshots, isValidated, applyDrmToDocument]);
 
+    const triggerOtpBypassAuto = async (pinVal, emailVal, tokenVal) => {
+        setLoading(true); setError('');
+        const keyFromHash = getKeyFromUrlHash() || '';
+        try {
+            const result = await cfValidateOtp(pinVal, emailVal.trim(), null, keyFromHash, (percent, stage) => {
+                setSuccessMsg(`Status: ${stage} (${percent}%)`);
+            }, tokenVal);
+
+            setIsValidated(true);
+            setViewMode(result.viewOption);
+            setBlockScreenshots(result.blockScreenshots);
+            setWatermarkEnabled(result.watermark);
+
+            if (result.type === 'text') {
+                setFiles([{
+                    file_id: 'text',
+                    file_name: result.filename,
+                    size: result.text.length,
+                    isText: true,
+                    textContent: result.text,
+                    downloads: 0
+                }]);
+                setSuccessMsg('Text content decrypted successfully!');
+            } else {
+                setFiles([{
+                    file_id: 'file',
+                    file_name: result.filename,
+                    size: 0,
+                    downloads: 0
+                }]);
+                
+                if (result.viewOption === 'open') {
+                    setViewerUrl(result.blobUrl);
+                    setViewerFile({ file_id: 'file', file_name: result.filename });
+                    setViewerOpen(true);
+                }
+                setSuccessMsg('Identity verified! File unlocked.');
+            }
+        } catch (err) {
+            setError(err.message || 'Verification failed. The link may be expired or deleted.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
     // Parse URL parameters and hash for client-side encrypted retrieval
     useEffect(() => {
         const pinParam = searchParams.get('pin');
         const idParam = searchParams.get('id');
         const modeParam = searchParams.get('mode');
         const emailParam = searchParams.get('email');
-        if (pinParam) {
-            setPinCode(pinParam);
-            if (modeParam && (modeParam === 'email' || modeParam.split(',').includes('email'))) {
-                setActiveTab('email');
-            } else {
-                setActiveTab('pin');
-                // Automatically run PIN decryption on page load
-                handlePinReceiveAuto(pinParam);
-            }
-        } else if (idParam) {
-            setPinCode(idParam);
-            setActiveTab('email');
-        }
+        const tokenParam = searchParams.get('token');
 
         if (emailParam) {
             setSenderEmail(emailParam);
+        }
+
+        const fileIdentifier = pinParam || idParam;
+        if (fileIdentifier) {
+            setPinCode(fileIdentifier);
+            if (emailParam && tokenParam) {
+                setActiveTab('email');
+                triggerOtpBypassAuto(fileIdentifier, emailParam, tokenParam);
+            } else if (pinParam) {
+                if (modeParam && (modeParam === 'email' || modeParam.split(',').includes('email'))) {
+                    setActiveTab('email');
+                } else {
+                    setActiveTab('pin');
+                    handlePinReceiveAuto(pinParam);
+                }
+            } else if (idParam) {
+                setActiveTab('email');
+            }
         }
     }, [searchParams]);
 
@@ -495,6 +593,7 @@ const Receive = () => {
 
     const handleResend = async () => {
         if (!senderEmail.trim()) { setError("Please enter the sender's email first."); return; }
+        if (!turnstileToken) { setError('Please complete the human verification before resending OTP.'); return; }
         setResendLoading(true); setResendMsg(''); setError('');
         
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
@@ -509,8 +608,12 @@ const Receive = () => {
         const shareUrl = `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}`;
 
         try {
-            const result = await cfResendOtp(pinVal, senderEmail.trim(), shareUrl);
+            const result = await cfResendOtp(pinVal, senderEmail.trim(), shareUrl, turnstileToken);
             setResendMsg(result.success ? 'New OTP sent successfully!' : result.message || 'Failed to resend OTP.');
+            setTurnstileToken(null);
+            if (turnstileWidgetId && window.turnstile) {
+                try { window.turnstile.reset(turnstileWidgetId); } catch { /* widget already gone */ }
+            }
         } catch (err) {
             setResendMsg(err.message || 'Network error.');
         } finally {
@@ -776,6 +879,10 @@ const Receive = () => {
                                                 value={otp} onChange={(e) => setOtp(e.target.value)}
                                                 onKeyDown={(e) => e.key === 'Enter' && handleValidate()} />
                                         </div>
+
+                                        <div className="relative z-10 rounded-2xl bg-black/20 border border-white/10 p-3 flex justify-center">
+                                            <div ref={turnstileRef} className="min-h-[65px] flex items-center justify-center" />
+                                        </div>
                                         
                                         <div
                                             className="grid grid-cols-2 gap-2 sm:gap-3 pt-1 relative z-10"
@@ -842,11 +949,11 @@ const Receive = () => {
                                 {/* ── PIN TAB ── */}
                                 {activeTab === 'pin' && (
                                     <div className="space-y-4">
-                                        <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block">6-Digit PIN</label>
-                                        <input type="text" maxLength="6" placeholder="• • • • • •"
+                                        <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block">8-Digit PIN</label>
+                                        <input type="text" maxLength="8" placeholder="• • • • • • • •"
                                             className="neo-input text-center text-2xl sm:text-3xl font-bold tracking-[0.4em] sm:tracking-[0.6em]"
                                             value={pinCode}
-                                            onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                            onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                                             onKeyDown={(e) => e.key === 'Enter' && handlePinReceive()} />
                                         <button onClick={handlePinReceive} disabled={loading}
                                             className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50">
@@ -863,22 +970,22 @@ const Receive = () => {
                                         <div className="glass rounded-2xl p-4 text-center space-y-1">
                                             <Plug className="w-8 h-8 text-rose-400 mx-auto mb-1" />
                                             <p className="text-sm font-semibold text-white">Join a Live Session</p>
-                                            <p className="text-xs text-gray-400">Enter the 5-digit PIN shared by the host to join instantly.</p>
+                                            <p className="text-xs text-gray-400">Enter the room PIN shared by the host to join instantly.</p>
                                         </div>
                                         <input
-                                            type="text" inputMode="numeric" maxLength={5}
+                                            type="text" inputMode="numeric" maxLength={CONNECT_PIN_LENGTH}
                                             placeholder="• • • • •"
                                             className="neo-input text-center text-3xl font-black tracking-[0.5em] w-full"
                                             value={connectPin}
-                                            onChange={(e) => setConnectPin(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                                            onChange={(e) => setConnectPin(e.target.value.replace(/\D/g, '').slice(0, CONNECT_PIN_LENGTH))}
                                             onKeyDown={(e) => {
-                                                if (e.key === 'Enter' && connectPin.length === 5) navigate(`/connect?pin=${connectPin}`);
+                                                if (e.key === 'Enter' && connectPin.length === CONNECT_PIN_LENGTH) navigate(`/connect?pin=${connectPin}`);
                                             }}
                                             autoFocus
                                         />
                                         <button
                                             onClick={() => navigate(`/connect?pin=${connectPin}`)}
-                                            disabled={connectPin.length !== 5}
+                                            disabled={connectPin.length !== CONNECT_PIN_LENGTH}
                                             className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50"
                                         >
                                             <Plug size={15} />

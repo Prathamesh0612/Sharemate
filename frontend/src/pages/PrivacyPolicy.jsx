@@ -100,8 +100,8 @@ const PrivacyPolicy = () => {
             content: (
                 <div className="bg-[#3b5af2]/10 border border-[#3b5af2]/20 rounded-xl p-6 mt-2">
                     <p className="text-gray-400 text-sm md:text-base mb-3">Questions about your data or security? Reach out to the team at:</p>
-                    <a href="mailto:agpappy186@gmail.com" className="text-white font-bold text-lg hover:text-[#60a5fa] transition-colors hover:underline">
-                        agpappy186@gmail.com
+                    <a href="mailto:support@sharemate.live" className="text-white font-bold text-lg hover:text-[#60a5fa] transition-colors hover:underline">
+                        support@sharemate.live
                     </a>
                 </div>
             )

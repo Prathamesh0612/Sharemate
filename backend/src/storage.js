@@ -53,7 +53,9 @@ export async function getPresignedDownloadUrl(node, fileKey, originalFilename, e
   const endpoint = `https://${node.account_id}.r2.cloudflarestorage.com`;
   const url = `${endpoint}/${node.bucket_name}/${fileKey}`;
 
-  const encodedFilename = encodeURIComponent(originalFilename);
+  // Sanitize CR/LF and escape quotes defensively
+  const safeFilename = originalFilename.replace(/[\r\n]/g, '').replace(/"/g, '\\"');
+  const encodedFilename = encodeURIComponent(safeFilename).replace(/'/g, '%27');
 
   return await signS3Url({
     method: 'GET',
@@ -63,11 +65,44 @@ export async function getPresignedDownloadUrl(node, fileKey, originalFilename, e
     region: 'auto',
     service: 's3',
     expiresInSeconds,
-    // Force the browser to download the file with the correct filename
+    // Force the browser to download the file with the correct filename using RFC 5987
     queryParams: {
-      'response-content-disposition': `attachment; filename="${encodedFilename}"`,
+      'response-content-disposition': `attachment; filename="${safeFilename}"; filename*=UTF-8''${encodedFilename}`,
     },
   });
+}
+
+/**
+ * Performs a signed HEAD request to Cloudflare R2 to check the actual size of the uploaded object.
+ * Bypasses downloading any bytes. Highly efficient (Class B operation).
+ * 
+ * @param {object} node - Storage node credentials
+ * @param {string} fileKey - Object path key in bucket
+ * @returns {Promise<{ contentLength: number }>}
+ */
+export async function getR2ObjectMetadata(node, fileKey) {
+  const endpoint = `https://${node.account_id}.r2.cloudflarestorage.com`;
+  const url = `${endpoint}/${node.bucket_name}/${fileKey}`;
+
+  const signedUrl = await signS3Url({
+    method: 'HEAD',
+    url,
+    accessKeyId: node.access_key_id,
+    secretAccessKey: node.secret_access_key,
+    region: 'auto',
+    service: 's3',
+    expiresInSeconds: 300,
+  });
+
+  const response = await fetch(signedUrl, { method: 'HEAD' });
+  if (!response.ok) {
+    throw new Error(`R2 HEAD request failed: status ${response.status}`);
+  }
+
+  const contentLength = response.headers.get('Content-Length');
+  return {
+    contentLength: contentLength ? parseInt(contentLength, 10) : 0,
+  };
 }
 
 export async function getPresignedDeleteUrl(node, fileKey, expiresInSeconds = 300) {

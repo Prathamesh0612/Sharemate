@@ -7,31 +7,135 @@
 // ============================================================
 
 export async function getActiveUploadNode(db, fileSizeBytes) {
+  const today = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
+
+  // 1. Check global active storage limit (20 GB)
+  const globalStorage = await db
+    .prepare(`SELECT SUM(bytes_used) as total_active FROM storage_nodes`)
+    .first();
+  const totalActive = globalStorage?.total_active || 0;
+  if (totalActive + fileSizeBytes > 20 * 1024 * 1024 * 1024) {
+    return null; // Exceeds global active storage limit
+  }
+
+  // 2. Fetch active storage nodes
   const result = await db
-    .prepare(`SELECT * FROM storage_nodes WHERE is_active = 1 ORDER BY bytes_used ASC LIMIT 10`)
+    .prepare(`SELECT * FROM storage_nodes WHERE is_active = 1`)
     .all();
 
   if (!result.results || result.results.length === 0) return null;
 
+  // Filter nodes according to rules and select the one with the most free space
+  const candidates = [];
   for (const node of result.results) {
-    const spaceAvailable = node.bytes_limit - node.bytes_used;
-    if (spaceAvailable >= fileSizeBytes) return node;
-    // Mark full node as inactive
-    await db.prepare(`UPDATE storage_nodes SET is_active = 0 WHERE node_id = ?`).bind(node.node_id).run();
+    // A. Max active storage per node cap (7 GB soft limit to guarantee 3 GB buffer)
+    if (node.bytes_used + fileSizeBytes > 7 * 1024 * 1024 * 1024) {
+      continue;
+    }
+
+    // B. Expiry/Reset check for node daily bandwidth (2.5 GB / node / day)
+    let nodeDailyBytes = 0;
+    if (node.last_upload_date === today) {
+      nodeDailyBytes = node.daily_uploaded_bytes || 0;
+    }
+    if (nodeDailyBytes + fileSizeBytes > 2.5 * 1024 * 1024 * 1024) {
+      continue; // Exceeds node daily bandwidth cap
+    }
+
+    candidates.push({
+      node,
+      freeSpace: node.bytes_limit - node.bytes_used
+    });
   }
-  return null;
+
+  if (candidates.length === 0) return null;
+
+  // Sort by free space descending (route to emptiest node)
+  candidates.sort((a, b) => b.freeSpace - a.freeSpace);
+
+  // Return the best node candidate
+  return candidates[0].node;
 }
 
 export async function updateNodeUsage(db, node_id, fileSizeBytes) {
   if (!node_id || !fileSizeBytes) return;
+  const today = new Date().toISOString().slice(0, 10); // "YYYY-MM-DD"
+  
+  // Fetch current node date to see if we should reset daily bandwidth
+  const node = await db.prepare(`SELECT last_upload_date FROM storage_nodes WHERE node_id = ?`).bind(node_id).first();
+  const shouldReset = !node || node.last_upload_date !== today;
+
+  if (shouldReset) {
+    await db
+      .prepare(`
+        UPDATE storage_nodes 
+        SET bytes_used = bytes_used + ?,
+            daily_uploaded_bytes = ?,
+            last_upload_date = ?,
+            is_active = CASE WHEN bytes_used + ? >= bytes_limit THEN 0 ELSE is_active END
+        WHERE node_id = ?
+      `)
+      .bind(fileSizeBytes, fileSizeBytes, today, fileSizeBytes, node_id)
+      .run();
+  } else {
+    await db
+      .prepare(`
+        UPDATE storage_nodes 
+        SET bytes_used = bytes_used + ?,
+            daily_uploaded_bytes = daily_uploaded_bytes + ?,
+            is_active = CASE WHEN bytes_used + ? >= bytes_limit THEN 0 ELSE is_active END
+        WHERE node_id = ?
+      `)
+      .bind(fileSizeBytes, fileSizeBytes, fileSizeBytes, node_id)
+      .run();
+  }
+}
+
+export async function getDailyStats(db) {
+  const today = new Date().toISOString().slice(0, 10);
+  let stats = await db.prepare(`SELECT * FROM daily_stats WHERE date = ?`).bind(today).first();
+  if (!stats) {
+    // Initialize daily row
+    try {
+      await db.prepare(`INSERT OR IGNORE INTO daily_stats (date) VALUES (?)`).bind(today).run();
+      stats = await db.prepare(`SELECT * FROM daily_stats WHERE date = ?`).bind(today).first();
+    } catch (e) {
+      console.error('Failed to init daily stats row (non-fatal):', e);
+    }
+  }
+  return stats || { date: today, global_uploads: 0, global_upload_bytes: 0, global_emails_sent: 0, large_uploads: 0 };
+}
+
+export async function incrementUploadStats(db, bytes, isLarge = false) {
+  const today = new Date().toISOString().slice(0, 10);
+  
+  // Initialize row if not exists
+  await getDailyStats(db);
+
   await db
     .prepare(`
-      UPDATE storage_nodes 
-      SET bytes_used = bytes_used + ?,
-          is_active = CASE WHEN bytes_used + ? >= bytes_limit THEN 0 ELSE is_active END
-      WHERE node_id = ?
+      UPDATE daily_stats
+      SET global_uploads = global_uploads + 1,
+          global_upload_bytes = global_upload_bytes + ?,
+          large_uploads = large_uploads + ?
+      WHERE date = ?
     `)
-    .bind(fileSizeBytes, fileSizeBytes, node_id)
+    .bind(bytes, isLarge ? 1 : 0, today)
+    .run();
+}
+
+export async function incrementEmailStats(db, count = 1) {
+  const today = new Date().toISOString().slice(0, 10);
+
+  await getDailyStats(db);
+
+  await db
+    .prepare(`
+      UPDATE daily_stats
+      SET global_emails_sent = global_emails_sent + ?
+      WHERE date = ?
+    `)
+    .bind(count, today)
     .run();
 }
 
@@ -79,7 +183,7 @@ export async function saveFile(db, fileData) {
     view_option, block_screenshots, watermark,
     delivery_mode, recipient_emails,
     otp_hash, otp_length, otp_type,
-    decryption_key,
+    confirm_token,
   } = fileData;
 
   await db
@@ -93,7 +197,7 @@ export async function saveFile(db, fileData) {
         view_option, block_screenshots, watermark,
         delivery_mode, recipient_emails,
         otp_hash, otp_length, otp_type,
-        decryption_key
+        confirm_token
       ) VALUES (
         ?, ?, ?,
         ?, ?,
@@ -115,7 +219,7 @@ export async function saveFile(db, fileData) {
       view_option || 'download', block_screenshots ? 1 : 0, watermark ? 1 : 0,
       delivery_mode || 'pin', recipient_emails ? JSON.stringify(recipient_emails) : null,
       otp_hash || null, otp_length || 6, otp_type || 'numeric',
-      decryption_key || null
+      confirm_token || null
     )
     .run();
 }
@@ -126,31 +230,46 @@ export async function saveFile(db, fileData) {
  * Returns full node credentials for presigned URL generation.
  */
 export async function getFileByPin(db, pin) {
+  // 1. Atomically try to increment the download count, checking limits and expiration.
+  const res = await db
+    .prepare(`
+      UPDATE files
+      SET download_count = download_count + 1,
+          is_deleted = CASE WHEN download_count + 1 >= max_downloads THEN 1 ELSE is_deleted END
+      WHERE pin = ? 
+        AND is_deleted = 0 
+        AND download_count < max_downloads 
+        AND expires_at >= datetime('now')
+    `)
+    .bind(pin)
+    .run();
+
+  if (res.meta.changes === 0) {
+    // Determine the exact failure reason for better user feedback
+    const file = await db.prepare(`SELECT expires_at, download_count, max_downloads, is_deleted FROM files WHERE pin = ?`).bind(pin).first();
+    if (!file || file.is_deleted === 1) {
+      return { error: 'File not found. The PIN may be incorrect or the file has been deleted.' };
+    }
+    if (new Date(file.expires_at) < new Date()) {
+      return { error: 'This file has expired and is no longer available.' };
+    }
+    if (file.download_count >= file.max_downloads) {
+      return { error: 'This file has reached its maximum download limit.' };
+    }
+    return { error: 'File not found. The PIN may be incorrect or the file has been deleted.' };
+  }
+
+  // 2. Fetch the file row (now incremented)
   const file = await db
     .prepare(`
       SELECT f.*,
              sn.account_id, sn.access_key_id, sn.secret_access_key, sn.bucket_name
       FROM files f
       LEFT JOIN storage_nodes sn ON f.node_id = sn.node_id
-      WHERE f.pin = ? AND f.is_deleted = 0
+      WHERE f.pin = ?
     `)
     .bind(pin)
     .first();
-
-  if (!file) return { error: 'File not found. The PIN may be incorrect or the file has been deleted.' };
-
-  const now = new Date();
-  if (new Date(file.expires_at) < now) {
-    return { error: 'This file has expired and is no longer available.' };
-  }
-
-  if (file.download_count >= file.max_downloads) {
-    await db.prepare(`UPDATE files SET is_deleted = 1 WHERE pin = ?`).bind(pin).run();
-    return { error: 'This file has reached its maximum download limit.' };
-  }
-
-  // Increment download counter
-  await db.prepare(`UPDATE files SET download_count = download_count + 1 WHERE pin = ?`).bind(pin).run();
 
   return { file };
 }
@@ -260,6 +379,27 @@ export async function checkAndIncrementRateLimit(db, ipHash, action, maxCount) {
     .run();
 
   return true; // Allowed
+}
+
+export async function checkAndIncrementDailyRateLimit(db, ipHash, action, maxCount) {
+  const dayBucket = new Date().toISOString().slice(0, 10);
+
+  const existing = await db
+    .prepare(`SELECT count FROM rate_limits WHERE ip_hash = ? AND action = ? AND hour_bucket = ?`)
+    .bind(ipHash, action, dayBucket)
+    .first();
+
+  if (existing && existing.count >= maxCount) return false;
+
+  await db
+    .prepare(`
+      INSERT INTO rate_limits (ip_hash, action, hour_bucket, count) VALUES (?, ?, ?, 1)
+      ON CONFLICT(ip_hash, action, hour_bucket) DO UPDATE SET count = count + 1
+    `)
+    .bind(ipHash, action, dayBucket)
+    .run();
+
+  return true;
 }
 
 // ============================================================

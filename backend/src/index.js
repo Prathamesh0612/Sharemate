@@ -1,5 +1,5 @@
 /**
- * index.js — Sharemate Cloudflare Worker (Master Node) v2 — Full Feature Set
+ * index.js — Sharemate Cloudflare Worker (Master Node) v2 — Full Feature Set (Direct Download Support)
  *
  * Endpoints:
  *   POST /api/request-upload    — Get presigned URL (file OR text, any delivery mode)
@@ -18,15 +18,15 @@ import {
   getFileByPin, getFileByPinNoIncrement,
   decrementNodeUsage, markFileDeleted, getFileByDeleteToken,
   checkOtpResendAllowed, recordOtpResend,
-  checkAndIncrementRateLimit,
+  checkAndIncrementRateLimit, checkAndIncrementDailyRateLimit,
   checkOtpAttempts, incrementOtpAttempts, clearOtpAttempts,
-  logAdminAction,
+  logAdminAction, getDailyStats, incrementUploadStats, incrementEmailStats,
 } from './db.js';
-import { getPresignedUploadUrl, getPresignedDownloadUrl, getPresignedDeleteUrl } from './storage.js';
+import { getPresignedUploadUrl, getPresignedDownloadUrl, getPresignedDeleteUrl, getR2ObjectMetadata } from './storage.js';
 import {
   generatePin, generateUUID, generateFileKey, calculateExpiry,
   generateDeleteToken, generateOtp, hashOtp, hashIp,
-  validateFileExtension, MAX_FILE_SIZE_BYTES, formatBytes,
+  validateFileExtension, MAX_FILE_SIZE_BYTES, formatBytes, verifyTurnstileToken,
 } from './crypto-utils.js';
 import { handleAdmin } from './admin.js';
 import { sendOtpEmail } from './email.js';
@@ -59,6 +59,7 @@ export default {
     const path = url.pathname;
 
     try {
+      if (path === '/api/limits'          && request.method === 'GET')  return withCors(await handleGetLimits(request, env), request, env);
       if (path === '/api/request-upload'  && request.method === 'POST') return withCors(await handleRequestUpload(request, env), request, env);
       if (path === '/api/confirm-upload'  && request.method === 'POST') return withCors(await handleConfirmUpload(request, env), request, env);
       if (path === '/api/validate-otp'    && request.method === 'POST') return withCors(await handleValidateOtp(request, env, ctx), request, env);
@@ -125,7 +126,7 @@ async function handleRequestUpload(request, env) {
     otpType = 'numeric',
     // For text uploads, the encrypted text is sent here:
     encryptedText = null,
-    decryptionKey = null,
+    turnstileToken = null, // Cloudflare Turnstile token from client
   } = body;
 
   if (!iv || !salt) return jsonError('Missing required fields: iv, salt', 400);
@@ -135,28 +136,53 @@ async function handleRequestUpload(request, env) {
     return jsonError('Server security secrets are not configured.', 503);
   }
 
+  // ── Global Daily Caps Verification ──
+  const dailyStats = await getDailyStats(env.DB);
+  if (dailyStats.global_uploads >= 300) {
+    return jsonError('Daily global upload count limit (300) reached. Please try again tomorrow.', 429);
+  }
+  if (dailyStats.global_upload_bytes + fileSize > 6 * 1024 * 1024 * 1024) {
+    return jsonError('Daily global upload bandwidth limit (6 GB) reached. Please try again tomorrow.', 429);
+  }
+
   const safeExpirySeconds = clampNumber(expirySeconds, 60, MAX_EXPIRY_SECONDS, 600);
   const safeMaxDownloads = clampNumber(maxDownloads, 1, MAX_DOWNLOADS, 3);
   const safeOtpLength = clampNumber(otpLength, 4, 12, 6);
   const safeOtpType = otpType === 'alphanumeric' ? 'alphanumeric' : 'numeric';
 
-  // ── File-specific validations ────────────────────────────────────────────────
-  if (uploadType === 'file') {
-    if (!filename || filename === 'file') {} // OK — default name is fine
-    const extCheck = validateFileExtension(filename);
-    if (!extCheck.ok) {
-      return jsonError(`File type ".${extCheck.extension}" is not allowed for security reasons.`, 415);
-    }
-    if (fileSize > MAX_FILE_SIZE_BYTES) {
-      return jsonError(`File size exceeds the 2 GB limit. Your file: ${formatBytes(fileSize)}.`, 413);
-    }
-  }
+  // ── IP Rate Limits: Uploads/IP/hour: 2, Uploads/IP/day: 5 ──
+  const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+  const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
+  
+  const allowedHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload_hour', 2);
+  if (!allowedHour) return jsonError('Uploads are limited to 2 files per hour per IP to prevent resource abuse.', 429);
+  const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'upload_day', 5);
+  if (!allowedDay) return jsonError('Uploads are limited to 5 files per day per IP to prevent resource abuse.', 429);
 
-  // ── Email mode validation ────────────────────────────────────────────────────
+  // ── Email Protections & Limits ──
   if (modes.includes('email')) {
-    if (!recipientEmails || recipientEmails.length === 0) {
-      return jsonError('Email delivery mode requires at least one recipient email.', 400);
+    if (dailyStats.global_emails_sent >= 240) {
+      return jsonError('Daily email delivery limit reached for this server. Please use PIN or QR code mode instead.', 429);
     }
+    if (dailyStats.global_emails_sent + recipientEmails.length > 260) {
+      return jsonError('Sending these emails would exceed the daily server limits. Please use PIN or QR code mode.', 429);
+    }
+
+    // Turnstile is strictly required for email mode to block spam bots
+    if (!turnstileToken) {
+      return jsonError('Turnstile verification is required for email delivery to prevent email spam.', 401);
+    }
+    const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+    if (!isHuman) {
+      return jsonError('Turnstile verification failed. Please try again.', 401);
+    }
+
+    // Email uploads/IP/hour: 1, Email uploads/IP/day: 3
+    const allowedEmailHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'email_upload_hour', 1);
+    if (!allowedEmailHour) return jsonError('Email delivery is limited to 1 upload per hour per IP.', 429);
+    const allowedEmailDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'email_upload_day', 3);
+    if (!allowedEmailDay) return jsonError('Email delivery is limited to 3 uploads per day per IP.', 429);
+
     if (recipientEmails.length > MAX_EMAIL_RECIPIENTS) {
       return jsonError(`Free tier allows up to ${MAX_EMAIL_RECIPIENTS} recipients per upload.`, 400);
     }
@@ -168,19 +194,72 @@ async function handleRequestUpload(request, env) {
     }
   }
 
-  // ── Rate limiting: 20 uploads per IP per hour ────────────────────────────────
-  const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
-  const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
-  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload', 20);
-  if (!allowed) return jsonError('Too many uploads. Please try again later.', 429);
+  // ── File-specific validations ──
+  let isLargeFile = false;
+  if (uploadType === 'file') {
+    const extCheck = validateFileExtension(filename);
+    if (!extCheck.ok) {
+      return jsonError(`File type ".${extCheck.extension}" is not allowed for security reasons.`, 415);
+    }
 
-  // ── Generate IDs and tokens ──────────────────────────────────────────────────
+    // Verified upload rules: files > 250MB (up to 2GB) require Turnstile verification
+    if (fileSize > 250 * 1024 * 1024) {
+      if (fileSize > 2 * 1024 * 1024 * 1024) {
+        return jsonError(`File size exceeds the 2 GB verified upload limit.`, 413);
+      }
+      isLargeFile = true;
+
+      if (!turnstileToken) {
+        return jsonError('Turnstile verification is required for files larger than 250 MB.', 401);
+      }
+      const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+      if (!isHuman) {
+        return jsonError('Turnstile verification failed for large file upload. Please complete the captcha.', 401);
+      }
+
+      // Large file limits
+      if (modes.includes('email')) {
+        return jsonError('Email delivery is disabled for large files (files > 250 MB). Please use PIN or QR code mode.', 400);
+      }
+      if (safeExpirySeconds > 3600) {
+        return jsonError('Large files are limited to a maximum expiry of 1 hour.', 400);
+      }
+      if (safeMaxDownloads > 1) {
+        return jsonError('Large files are limited to 1 download maximum.', 400);
+      }
+      if (dailyStats.large_uploads >= 8) {
+        return jsonError('Global daily limit of 8 large file uploads reached. Please try again tomorrow.', 429);
+      }
+
+      // Large uploads per IP per day: 1
+      const allowedLargeDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'large_upload_day', 1);
+      if (!allowedLargeDay) return jsonError('Large file uploads are limited to 1 per day per IP.', 429);
+    } else {
+      // Small file upload Turnstile verification (if token was sent)
+      if (turnstileToken) {
+        const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+        if (!isHuman) return jsonError('Turnstile verification failed.', 401);
+      }
+    }
+  }
+
+  // ── Text-specific validations ──
+  if (uploadType === 'text') {
+    if (!encryptedText) return jsonError('Text upload requires encryptedText field.', 400);
+    const textLength = new TextEncoder().encode(encryptedText).length;
+    if (textLength > 100 * 1024) { // 100 KB limit
+      return jsonError('Text uploads are limited to a maximum of 100 KB.', 413);
+    }
+  }
+
+  // ── Generate IDs and tokens ──
   const file_id      = generateUUID();
   const pin          = generatePin();
   const deleteToken  = generateDeleteToken();
-  const expires_at   = calculateExpiry(safeExpirySeconds);
+  const confirmToken = generateUUID();
+  const expires_at   = calculateExpiry(isLargeFile ? Math.min(safeExpirySeconds, 3600) : safeExpirySeconds);
 
-  // ── OTP for email mode ───────────────────────────────────────────────────────
+  // ── OTP for email mode ──
   let otp_hash = null;
   let rawOtp   = null;
   if (modes.includes('email')) {
@@ -188,10 +267,8 @@ async function handleRequestUpload(request, env) {
     otp_hash = await hashOtp(rawOtp, pin, env.OTP_SECRET);
   }
 
-  // ── Handle TEXT upload ───────────────────────────────────────────────────────
+  // ── Handle TEXT upload ──
   if (uploadType === 'text') {
-    if (!encryptedText) return jsonError('Text upload requires encryptedText field.', 400);
-
     await saveFile(env.DB, {
       file_id, pin, delete_token: deleteToken,
       node_id: null, file_key: null,
@@ -203,23 +280,27 @@ async function handleRequestUpload(request, env) {
       view_option: viewOption, block_screenshots: blockScreenshots, watermark,
       delivery_mode: deliveryMode, recipient_emails: recipientEmails,
       otp_hash, otp_length: safeOtpLength, otp_type: safeOtpType,
-      decryption_key: decryptionKey,
+      confirm_token: confirmToken,
     });
 
-    // For email mode, we'll send the email in confirm-upload with the full shareUrl
+    await incrementUploadStats(env.DB, new TextEncoder().encode(encryptedText).length, false);
+
     return jsonOk({
       uploadType: 'text',
       file_id,
       pin,
       deleteToken,
+      confirmToken,
       expires_at,
       needsConfirm: modes.includes('email'),
     });
   }
 
-  // ── Handle FILE upload ───────────────────────────────────────────────────────
+  // ── Handle FILE upload ──
   const node = await getActiveUploadNode(env.DB, fileSize);
-  if (!node) return jsonError('All storage nodes are currently full. Please contact the administrator to add more storage capacity.', 507);
+  if (!node) {
+    return jsonError('All storage nodes are currently full or daily storage/bandwidth quotas have been exceeded. Please try again tomorrow.', 507);
+  }
 
   const fileKey = generateFileKey(filename);
   const presignedUploadUrl = await getPresignedUploadUrl(node, fileKey, contentType, 3600);
@@ -230,11 +311,11 @@ async function handleRequestUpload(request, env) {
     upload_type: 'file', text_content: null,
     original_filename: filename,
     file_size: fileSize, content_type: contentType,
-    iv, salt, expires_at, max_downloads: safeMaxDownloads,
+    iv, salt, expires_at, max_downloads: isLargeFile ? 1 : safeMaxDownloads,
     view_option: viewOption, block_screenshots: blockScreenshots, watermark,
     delivery_mode: deliveryMode, recipient_emails: recipientEmails,
     otp_hash, otp_length: safeOtpLength, otp_type: safeOtpType,
-    decryption_key: decryptionKey,
+    confirm_token: confirmToken,
   });
 
   return jsonOk({
@@ -244,6 +325,7 @@ async function handleRequestUpload(request, env) {
     pin,
     node_id: node.node_id,
     deleteToken,
+    confirmToken,
     expires_at,
   });
 }
@@ -255,31 +337,78 @@ async function handleRequestUpload(request, env) {
 // - Updates storage usage counter
 // - Sends email with OTP if delivery mode is 'email'
 // ============================================================
-async function handleConfirmUpload(request, env) {
+async function handleConfirmUpload(request, env, ctx) {
   let body;
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400); }
 
-  const { file_id, node_id, shareUrl } = body;
+  const { file_id, node_id, shareUrl, confirmToken } = body;
 
   if (!file_id) return jsonError('Missing required field: file_id', 400);
+  if (!confirmToken) return jsonError('Missing required field: confirmToken', 401);
   if (!UUID_REGEX.test(file_id)) return jsonError('Invalid file_id format.', 400);
 
-  // Look up the file to get its TRUSTED file_size from DB (never trust frontend)
+  // Look up the file to get its TRUSTED file_size and tokens from DB
   const file = await env.DB
-    .prepare(`SELECT delivery_mode, recipient_emails, otp_hash, otp_length, otp_type, pin, expires_at, original_filename, file_size, node_id FROM files WHERE file_id = ?`)
+    .prepare(`SELECT upload_type, delivery_mode, recipient_emails, otp_hash, otp_length, otp_type, pin, expires_at, original_filename, file_size, node_id, file_key, confirm_token, confirmed_at FROM files WHERE file_id = ?`)
     .bind(file_id)
     .first();
 
   if (!file) return jsonError('File record not found.', 404);
 
-  // Update node storage usage using TRUSTED DB file_size (not frontend actualFileSize)
+  // 1. Authenticate confirmation request using confirm_token
+  if (confirmToken !== file.confirm_token) {
+    return jsonError('Invalid upload confirmation token.', 401);
+  }
+
+  // 2. Idempotency Check: if already confirmed, skip storage accounting/emails and return success
+  if (file.confirmed_at) {
+    return jsonOk({ success: true, message: 'Upload already confirmed.' });
+  }
+
+  // 3. Verify actual uploaded file size in Cloudflare R2 before confirming (only for R2 files)
+  if (file.upload_type === 'file' && file.node_id && file.file_key) {
+    try {
+      const node = await env.DB.prepare(`SELECT * FROM storage_nodes WHERE node_id = ?`).bind(file.node_id).first();
+      if (!node) {
+        return jsonError('Storage node credentials not found.', 500);
+      }
+      const r2Meta = await getR2ObjectMetadata(node, file.file_key);
+      if (r2Meta.contentLength !== file.file_size) {
+        // Size mismatch! Delete the mismatch physically and mark deleted in DB
+        if (ctx) {
+          ctx.waitUntil(deleteFromR2(file, env));
+        } else {
+          await deleteFromR2(file, env);
+        }
+        await env.DB.prepare(`UPDATE files SET is_deleted = 1 WHERE file_id = ?`).bind(file_id).run();
+        return jsonError('Uploaded file size mismatch. Upload rejected.', 400);
+      }
+    } catch (e) {
+      console.error('Error verifying R2 object size:', e);
+      return jsonError('Could not verify uploaded file in storage. Please try again.', 500);
+    }
+  }
+
+  // Update node storage usage using TRUSTED DB file_size
   if (file.node_id && file.file_size) {
     await updateNodeUsage(env.DB, file.node_id, file.file_size);
   }
 
+  await incrementUploadStats(env.DB, file.file_size || 0, file.file_size > 250 * 1024 * 1024);
+
+  // Mark as confirmed and record timestamp
+  await env.DB
+    .prepare(`UPDATE files SET confirmed_at = datetime('now') WHERE file_id = ?`)
+    .bind(file_id)
+    .run();
+
   const allowedModes = parseDeliveryModes(file.delivery_mode);
   if (allowedModes.includes('email') && shareUrl) {
+    const emails = JSON.parse(file.recipient_emails || '[]');
+
+    await incrementEmailStats(env.DB, emails.length);
+
     // Generate OTP server-side (never receive from frontend)
     const otpLength = file.otp_length || 6;
     const otpType = file.otp_type || 'numeric';
@@ -292,16 +421,16 @@ async function handleConfirmUpload(request, env) {
       .bind(otpHash, file_id)
       .run();
 
-    const emails = JSON.parse(file.recipient_emails || '[]');
-    const emailPromises = emails.map(email => {
+    const emailPromises = emails.map(async (email) => {
+      const bypassToken = await hashOtp('BYPASS', file_id + email.toLowerCase(), env.OTP_SECRET);
       let personalizedUrl = shareUrl;
       const hashIndex = shareUrl.indexOf('#');
       if (hashIndex !== -1) {
         const urlPart = shareUrl.substring(0, hashIndex);
         const hashPart = shareUrl.substring(hashIndex);
-        personalizedUrl = `${urlPart}&email=${encodeURIComponent(email)}${hashPart}`;
+        personalizedUrl = `${urlPart}&email=${encodeURIComponent(email)}&token=${encodeURIComponent(bypassToken)}${hashPart}`;
       } else {
-        personalizedUrl = `${shareUrl}&email=${encodeURIComponent(email)}`;
+        personalizedUrl = `${shareUrl}&email=${encodeURIComponent(email)}&token=${encodeURIComponent(bypassToken)}`;
       }
 
       return sendOtpEmail({
@@ -394,9 +523,9 @@ async function handleValidateOtp(request, env, ctx) {
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400); }
 
-  const { pin, file_id, email, otp } = body;
+  const { pin, file_id, email, otp, token } = body;
   const lookupValue = pin || file_id;
-  if (!lookupValue || !email || !otp) return jsonError('Missing required fields: pin or file_id, email, otp', 400);
+  if (!lookupValue || !email || (!otp && !token)) return jsonError('Missing required fields: pin or file_id, email, otp or token', 400);
   if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
 
   // Rate limit: 10 OTP validation attempts per IP per hour (D1-backed)
@@ -440,22 +569,49 @@ async function handleValidateOtp(request, env, ctx) {
     return jsonError('Invalid credentials.', 403);
   }
 
-  // Validate OTP
-  const expectedHash = await hashOtp(otp.trim(), canonicalPin, env.OTP_SECRET);
-  if (expectedHash !== file.otp_hash) {
-    await incrementOtpAttempts(env.DB, lookupValue, ipHash);
-    return jsonError('Incorrect OTP. Please check and try again.', 401);
+  // Validate OTP (or secure token bypass)
+  let isBypassed = false;
+  if (token) {
+    const expectedBypassToken = await hashOtp('BYPASS', file.file_id + normalizedEmail, env.OTP_SECRET);
+    if (token === expectedBypassToken) {
+      isBypassed = true;
+    } else {
+      await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+      return jsonError('Invalid bypass token.', 403);
+    }
   }
 
-  // OTP is correct! Clear brute-force attempts
+  if (!isBypassed) {
+    if (!otp) return jsonError('Missing OTP.', 400);
+    const expectedHash = await hashOtp(otp.trim(), canonicalPin, env.OTP_SECRET);
+    if (expectedHash !== file.otp_hash) {
+      await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+      return jsonError('Incorrect OTP. Please check and try again.', 401);
+    }
+  }
+
+  // OTP is correct or bypassed! Clear brute-force attempts
   await clearOtpAttempts(env.DB, lookupValue, ipHash);
 
-  // Now increment download count and return the download URL
-  await env.DB.prepare(`UPDATE files SET download_count = download_count + 1 WHERE file_id = ?`).bind(file.file_id).run();
+  // Now increment download count atomically and return the download URL
+  const updateResult = await env.DB.prepare(`
+    UPDATE files
+    SET download_count = download_count + 1,
+        is_deleted = CASE WHEN download_count + 1 >= max_downloads THEN 1 ELSE is_deleted END
+    WHERE file_id = ?
+      AND is_deleted = 0
+      AND download_count < max_downloads
+      AND expires_at >= datetime('now')
+  `)
+  .bind(file.file_id)
+  .run();
+
+  if (updateResult.meta.changes === 0) {
+    return jsonError('This file has expired, reached its download limit, or been deleted.', 410);
+  }
 
   // Check if max downloads reached after increment
   if (file.download_count + 1 >= file.max_downloads) {
-    await env.DB.prepare(`UPDATE files SET is_deleted = 1 WHERE file_id = ?`).bind(file.file_id).run();
     memoryExpiredPins.add(lookupValue); // Block immediately in memory
     memoryExpiredPins.add(canonicalPin); // Block by both lookupValue and PIN
     if (ctx) {
@@ -477,16 +633,31 @@ async function handleResendOtp(request, env) {
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400); }
 
-  const { pin, file_id, email, shareUrl } = body;
+  const { pin, file_id, email, shareUrl, turnstileToken } = body;
   const lookupValue = pin || file_id;
   if (!lookupValue || !email) return jsonError('Missing required fields: pin or file_id, email', 400);
   if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
+
+  const dailyStats = await getDailyStats(env.DB);
+  if (dailyStats.global_emails_sent >= 240) {
+    return jsonError('Daily email delivery limit reached for this server. Please use the existing OTP or PIN/QR mode.', 429);
+  }
+
+  if (!turnstileToken) {
+    return jsonError('Turnstile verification is required before resending OTP emails.', 401);
+  }
+  const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+  if (!isHuman) {
+    return jsonError('Turnstile verification failed. Please try again.', 401);
+  }
 
   // Rate limit: 5 resend attempts per IP per hour (D1-backed)
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
   const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'resend_otp', 5);
   if (!allowed) return jsonError('Too many resend attempts. Please wait before trying again.', 429);
+  const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'resend_otp_day', 2);
+  if (!allowedDay) return jsonError('OTP resend is limited to 2 requests per day per IP.', 429);
 
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
   if (memoryExpiredPins.has(lookupValue)) {
@@ -535,6 +706,8 @@ async function handleResendOtp(request, env) {
   });
 
   if (!emailResult.success) return jsonError('Failed to send email. Please try again.', 503);
+
+  await incrementEmailStats(env.DB, 1);
 
   return jsonOk({ success: true, message: 'New OTP sent to your email.' });
 }
@@ -593,7 +766,6 @@ async function buildDownloadResponse(file, env) {
       viewOption: file.view_option,
       blockScreenshots: !!file.block_screenshots,
       watermark: !!file.watermark,
-      decryptionKey: file.decryption_key,
     });
   }
 
@@ -625,7 +797,6 @@ async function buildDownloadResponse(file, env) {
     viewOption: file.view_option,         // 'download' or 'open' — frontend handles DRM
     blockScreenshots: !!file.block_screenshots,
     watermark: !!file.watermark,
-    decryptionKey: file.decryption_key,
   });
 }
 
@@ -728,7 +899,7 @@ function corsHeaders(request, env) {
   const allowedOrigins = allowed.split(',').map(o => o.trim());
 
   // Allow localhost in dev
-  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+  if (env.ENVIRONMENT === 'development' && (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
     allowedOrigins.push(origin);
   }
 
@@ -773,3 +944,38 @@ const SECURITY_HEADERS = {
 
 function jsonOk(data)              { return new Response(JSON.stringify(data), { status: 200, headers: { ...SECURITY_HEADERS } }); }
 function jsonError(msg, status=400){ return new Response(JSON.stringify({ error: msg }), { status, headers: { ...SECURITY_HEADERS } }); }
+
+async function handleGetLimits(request, env) {
+  try {
+    const stats = await getDailyStats(env.DB);
+    const nodes = await env.DB.prepare(`SELECT node_id, bytes_used, bytes_limit, is_active FROM storage_nodes`).all();
+    
+    const responseData = {
+      global: {
+        uploadsToday: stats.global_uploads || 0,
+        uploadsBytesToday: stats.global_upload_bytes || 0,
+        emailsSentToday: stats.global_emails_sent || 0,
+        largeUploadsToday: stats.large_uploads || 0,
+      },
+      nodes: (nodes.results || []).map(n => ({
+        nodeId: n.node_id,
+        bytesUsed: n.bytes_used,
+        bytesLimit: n.bytes_limit,
+        isActive: !!n.is_active,
+      })),
+      turnstileSiteKey: env.TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
+    };
+
+    return new Response(JSON.stringify(responseData), {
+      status: 200,
+      headers: {
+        ...SECURITY_HEADERS,
+        'Access-Control-Allow-Origin': '*', // Public access
+        'Cache-Control': 'public, max-age=3600', // Cache on CDN for 1 hour
+      }
+    });
+  } catch (err) {
+    console.error('Failed to load limits:', err);
+    return jsonError('Failed to load system limits.', 500);
+  }
+}

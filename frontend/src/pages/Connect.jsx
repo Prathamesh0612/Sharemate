@@ -1,21 +1,45 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
+// eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plug, Send, UploadCloud, Copy, CheckCircle, X, Loader2, Clock, AlertTriangle, FileCheck2, Users, User } from 'lucide-react';
 
 import Peer from 'peerjs';
 
 // ─── PeerJS Connect Page (Group Chat) ─────────────────────────────────────────
-// Creator (Hub) uses a 5-digit PIN and accepts multiple joiners.
+// Creator (Hub) uses a numeric PIN and accepts multiple joiners.
 // Joiners (Spokes) connect to Creator. Creator relays all messages and files.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const MAX_CHUNK = 16 * 1024; // 16 KB (CRITICAL: Safely fits inside WebRTC limits)
 const SESSION_TIMEOUT = 10 * 60 * 1000; // 10 minutes
+const PIN_LENGTH = 6;
+const MAX_PARTICIPANTS = 20;
+const MAX_P2P_FILE_SIZE = 250 * 1024 * 1024;
+const MAX_TEXT_LENGTH = 5000;
+const MAX_NAME_LENGTH = 40;
+const MAX_FILENAME_LENGTH = 120;
 
-/** Generate a random 5-digit PIN string, e.g. "47382" */
+/** Generate a random numeric PIN string. */
 function genPin() {
-    return String(Math.floor(10000 + Math.random() * 90000));
+    const bytes = crypto.getRandomValues(new Uint8Array(PIN_LENGTH));
+    return Array.from(bytes).map((b) => String(b % 10)).join('');
+}
+
+function cleanDisplayName(value) {
+    return String(value || 'Guest').trim().slice(0, MAX_NAME_LENGTH) || 'Guest';
+}
+
+function cleanFilename(value) {
+    const cleaned = String(value || 'ShareMate_File')
+        .trim()
+        .split('')
+        .map((char) => {
+            const code = char.charCodeAt(0);
+            return code < 32 || '<>:"/\\|?*'.includes(char) ? '_' : char;
+        })
+        .join('');
+    return cleaned.slice(0, MAX_FILENAME_LENGTH) || 'ShareMate_File';
 }
 
 // ─── Native WebRTC Binary ───────────────────────────────────────────────────────
@@ -84,7 +108,7 @@ export default function Connect() {
     const broadcastToAll = useCallback((data, excludeConnId = null) => {
         for (const [id, c] of connsRef.current.entries()) {
             if (id !== excludeConnId && c.open) {
-                try { c.send(data); } catch { }
+                try { c.send(data); } catch { /* closed peer */ }
             }
         }
     }, []);
@@ -145,7 +169,7 @@ export default function Connect() {
             } else {
                 addMsg({ type: 'system', content: '🟢 Connected to room! Session lasts 10 mins.' });
                 setTimeout(() => {
-                    try { conn.send({ type: 'user-joined', senderName: myName }); } catch { }
+                    try { conn.send({ type: 'user-joined', senderName: cleanDisplayName(myName) }); } catch { /* closed peer */ }
                 }, 100);
             }
         });
@@ -157,8 +181,14 @@ export default function Connect() {
 
             switch (data.type) {
                 case 'user-joined': {
-                    namesRefLocal.current.set(conn.peer, data.senderName);
+                    const senderName = cleanDisplayName(data.senderName);
+                    namesRefLocal.current.set(conn.peer, senderName);
                     if (isHost) {
+                        if (connsRef.current.size + 1 > MAX_PARTICIPANTS) {
+                            try { conn.send({ type: 'room-closed' }); } catch { /* closed peer */ }
+                            conn.close();
+                            break;
+                        }
                         const newCount = connsRef.current.size + 1;
                         const activeTimeLeft = SESSION_TIMEOUT - (Date.now() - sessionStartRef.current);
                         setParticipantCount(newCount);
@@ -171,7 +201,7 @@ export default function Connect() {
                     break;
                 }
                 case 'system': {
-                    addMsg({ type: 'system', content: data.content });
+                    addMsg({ type: 'system', content: String(data.content || '').slice(0, MAX_TEXT_LENGTH) });
                     break;
                 }
                 case 'metadata': {
@@ -184,13 +214,19 @@ export default function Connect() {
                 }
                 case 'text': {
                     if (data.id && sentMsgIds.current.has(data.id)) break;
-                    addMsg({ type: 'text', content: data.content, from: 'them', senderName: data.senderName });
+                    addMsg({ type: 'text', content: String(data.content || '').slice(0, MAX_TEXT_LENGTH), from: 'them', senderName: cleanDisplayName(data.senderName) });
                     break;
                 }
                 case 'file-meta': {
-                    pendingFiles.current[data.id] = { name: data.name, fileType: data.fileType, size: data.size, chunks: [], received: 0 };
+                    const size = Number(data.size);
+                    if (!data.id || !Number.isFinite(size) || size <= 0 || size > MAX_P2P_FILE_SIZE) {
+                        addMsg({ type: 'system', content: 'Rejected an unsafe P2P file transfer.' });
+                        break;
+                    }
+                    const safeName = cleanFilename(data.name);
+                    pendingFiles.current[data.id] = { name: safeName, fileType: String(data.fileType || 'application/octet-stream').slice(0, 100), size, chunks: [], received: 0 };
                     if (!data.senderId || !sentMsgIds.current.has(data.senderId)) {
-                        setDownloadingFile(data.name);
+                        setDownloadingFile(safeName);
                         setIsDownloading(true);
                         setDownloadProgress(0);
                         addMsg({ type: 'system', content: `📥 Receiving "${data.name}" from ${data.senderName || 'someone'}…` });
@@ -209,8 +245,15 @@ export default function Connect() {
                         chunkData = chunkData.buffer;
                     }
 
+                    const chunkSize = chunkData?.byteLength || chunkData?.length || 0;
+                    if (!Number.isFinite(chunkSize) || chunkSize <= 0 || chunkSize > MAX_CHUNK || f.received + chunkSize > f.size + MAX_CHUNK) {
+                        delete pendingFiles.current[data.id];
+                        addMsg({ type: 'system', content: 'Rejected an unsafe P2P file chunk.' });
+                        break;
+                    }
+
                     f.chunks[data.index] = chunkData;
-                    f.received += chunkData.byteLength || chunkData.length || 0;
+                    f.received += chunkSize;
 
                     if (!data.senderId || !sentMsgIds.current.has(data.senderId)) {
                         setDownloadProgress(Math.min(100, Math.floor((f.received / f.size) * 100)));
@@ -325,7 +368,7 @@ export default function Connect() {
     const handleJoin = (pinFromQuery) => {
         const pin = (typeof pinFromQuery === 'string' ? pinFromQuery : joinPin).trim();
         if (!pin) { setError('Please enter the PIN.'); return; }
-        if (!/^\d{5}$/.test(pin)) { setError('PIN must be exactly 5 digits.'); return; }
+        if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) { setError(`PIN must be exactly ${PIN_LENGTH} digits.`); return; }
         setLoading(true);
         setError('');
         setIsCreator(false);
@@ -339,17 +382,25 @@ export default function Connect() {
     const handleSendText = () => {
         const trimmed = text.trim();
         if (!trimmed || connsRef.current.size === 0 || !connected) return;
+        if (trimmed.length > MAX_TEXT_LENGTH) {
+            setError(`Messages are limited to ${MAX_TEXT_LENGTH} characters.`);
+            return;
+        }
         const msgId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
         sentMsgIds.current.add(msgId);
 
-        broadcastToAll({ type: 'text', content: trimmed, id: msgId, senderName: myName });
-        addMsg({ type: 'text', content: trimmed, from: 'me', senderName: myName });
+        broadcastToAll({ type: 'text', content: trimmed, id: msgId, senderName: cleanDisplayName(myName) });
+        addMsg({ type: 'text', content: trimmed, from: 'me', senderName: cleanDisplayName(myName) });
         setText('');
     };
 
     // ── Send file ──────────────────────────────────────────────────────────────
     const handleSendFile = (file) => {
         if (connsRef.current.size === 0 || !connected || !file) return;
+        if (file.size > MAX_P2P_FILE_SIZE) {
+            setError('Live P2P files are limited to 250 MB per transfer.');
+            return;
+        }
         if (fileInputRef.current) fileInputRef.current.value = '';
 
         const id = Math.random().toString(36).slice(2);
@@ -357,8 +408,9 @@ export default function Connect() {
         sentMsgIds.current.add(mySenderId);
 
         const size = file.size;
-        broadcastToAll({ type: 'file-meta', id, name: file.name, fileType: file.type || 'application/octet-stream', size, senderId: mySenderId, senderName: myName });
-        setUploadingFile(file.name);
+        const safeName = cleanFilename(file.name);
+        broadcastToAll({ type: 'file-meta', id, name: safeName, fileType: file.type || 'application/octet-stream', size, senderId: mySenderId, senderName: cleanDisplayName(myName) });
+        setUploadingFile(safeName);
         setIsUploading(true);
         setUploadProgress(0);
         addMsg({ type: 'system', content: `📤 Sending "${file.name}" (${(size / 1024 / 1024).toFixed(2)} MB)…` });
@@ -370,7 +422,7 @@ export default function Connect() {
         const readNextChunk = () => {
             if (offset >= size) {
                 // DO NOT send file-end! The receiver relies on byte counts now.
-                addMsg({ type: 'file', name: file.name, url: URL.createObjectURL(file), from: 'me', senderName: myName });
+                addMsg({ type: 'file', name: safeName, url: URL.createObjectURL(file), from: 'me', senderName: cleanDisplayName(myName) });
                 addMsg({ type: 'system', content: `✅ "${file.name}" sent!` });
                 setIsUploading(false);
                 setUploadProgress(100);
@@ -400,7 +452,7 @@ export default function Connect() {
     useEffect(() => {
         const pin = searchParams.get('pin');
         const action = searchParams.get('action');
-        if (pin && /^\d{5}$/.test(pin)) {
+        if (pin && new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) {
             setMode('join');
             setJoinPin(pin);
         } else if (action === 'create') {
@@ -608,7 +660,7 @@ export default function Connect() {
                                             {msg.from === 'them' ? (
                                                 <a 
                                                     href={msg.url} 
-                                                    download={msg.name ? msg.name.trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '_') : 'ShareMate_File'}
+                                                    download={cleanFilename(msg.name)}
                                                     className="text-[#60a5fa] hover:text-white transition-colors text-xs font-bold uppercase tracking-wider mt-0.5 flex items-center gap-1 cursor-pointer bg-transparent border-none p-0 text-left no-underline"
                                                 >
                                                     Download <Send size={10} className="transform rotate-90" />
@@ -724,7 +776,7 @@ export default function Connect() {
                                         <Plug size={22} className="text-[#60a5fa] drop-shadow-[0_0_8px_rgba(96,165,250,0.5)]" />
                                     </div>
                                     <h3 className="text-lg font-bold text-white mb-2 tracking-tight" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Create Room</h3>
-                                    <p className="text-xs text-gray-400 font-medium leading-relaxed">Start exactly 1 room. Get a 5-digit PIN & share it.</p>
+                                    <p className="text-xs text-gray-400 font-medium leading-relaxed">Start exactly 1 room. Get a secure PIN & share it.</p>
                                 </div>
                                 <div className="mt-6 flex items-center text-[10px] text-[#60a5fa] font-bold uppercase tracking-widest gap-2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">
                                     Host Session <span className="text-[12px]">→</span>
@@ -741,7 +793,7 @@ export default function Connect() {
                                         <Send size={22} className="text-[#34d399] drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]" />
                                     </div>
                                     <h3 className="text-lg font-bold text-white mb-2 tracking-tight" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Join Room</h3>
-                                    <p className="text-xs text-gray-400 font-medium leading-relaxed">Enter a 5-digit PIN to join someone else's room.</p>
+                                    <p className="text-xs text-gray-400 font-medium leading-relaxed">Enter the room PIN to join someone else's room.</p>
                                 </div>
                                 <div className="mt-6 flex items-center text-[10px] text-[#34d399] font-bold uppercase tracking-widest gap-2 opacity-0 -translate-x-2 group-hover:opacity-100 group-hover:translate-x-0 transition-all">
                                     Enter PIN <span className="text-[12px]">→</span>
@@ -818,18 +870,18 @@ export default function Connect() {
                                 <Clock size={12} /> Enter Room PIN
                             </label>
                             <input
-                                type="text" inputMode="numeric" maxLength={5}
+                                type="text" inputMode="numeric" maxLength={PIN_LENGTH}
                                 placeholder="• • • • •"
                                 className="neo-input text-center text-4xl font-black tracking-[0.6em] w-full h-[70px] bg-[#10b981]/10 border-[#10b981]/30 focus:border-[#10b981]/60 text-[#34d399] placeholder-[#34d399]/20 shadow-inner rounded-2xl"
                                 style={{ fontFamily: 'Space Grotesk, sans-serif' }}
                                 value={joinPin}
-                                onChange={(e) => setJoinPin(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                                onChange={(e) => setJoinPin(e.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH))}
                                 onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
                                 autoFocus
                             />
                         </div>
 
-                        <button onClick={handleJoin} disabled={loading || joinPin.length !== 5 || !myName.trim()}
+                        <button onClick={handleJoin} disabled={loading || joinPin.length !== PIN_LENGTH || !myName.trim()}
                             className="w-full h-[56px] flex items-center justify-center gap-3 disabled:opacity-50 text-[15px] font-bold rounded-2xl text-white transition-all bg-gradient-to-r from-[#10b981] to-[#059669] hover:from-[#059669] hover:to-[#047857] shadow-[0_8px_20px_rgba(16,185,129,0.3)] hover:shadow-[0_12px_30px_rgba(16,185,129,0.5)] hover:-translate-y-0.5 active:translate-y-0">
                             {loading ? (
                                 <><Loader2 size={20} className="animate-spin" /> Connecting…</>

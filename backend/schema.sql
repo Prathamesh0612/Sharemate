@@ -14,7 +14,18 @@ CREATE TABLE IF NOT EXISTS storage_nodes (
   bytes_used         INTEGER DEFAULT 0,
   bytes_limit        INTEGER DEFAULT 9500000000,   -- 9.5 GB soft limit
   is_active          INTEGER DEFAULT 1,
+  daily_uploaded_bytes INTEGER DEFAULT 0,
+  last_upload_date   TEXT DEFAULT '',
   created_at         TEXT DEFAULT (datetime('now'))
+);
+
+-- Keeps track of app-wide daily usage metrics (Brevo limits, global bandwidth, etc.)
+CREATE TABLE IF NOT EXISTS daily_stats (
+  date                TEXT PRIMARY KEY, -- Format: YYYY-MM-DD
+  global_uploads      INTEGER DEFAULT 0,
+  global_upload_bytes INTEGER DEFAULT 0,
+  global_emails_sent  INTEGER DEFAULT 0,
+  large_uploads       INTEGER DEFAULT 0
 );
 
 -- Holds all uploaded file/text metadata
@@ -40,7 +51,8 @@ CREATE TABLE IF NOT EXISTS files (
   -- Encryption (client-side AES-256-GCM)
   iv                 TEXT NOT NULL,
   salt               TEXT NOT NULL,
-  decryption_key     TEXT,
+  confirm_token      TEXT,
+  confirmed_at       TEXT,
 
   -- Expiry & access limits
   expires_at         TEXT NOT NULL,

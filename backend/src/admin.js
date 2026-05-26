@@ -2,7 +2,7 @@
  * admin.js — Secret Admin Panel for managing storage nodes
  * 
  * Protected by ADMIN_SECRET environment variable.
- * Access at: GET /api/admin/status?secret=YOUR_SECRET
+ * Access at: GET /api/admin/status, then enter ADMIN_SECRET in the login form.
  * Add a node at: POST /api/admin/add-node
  * 
  * This means you NEVER need to touch the code to add more accounts.
@@ -19,30 +19,44 @@ import { formatBytes } from './crypto-utils.js';
  * @param {object} env - Worker environment (DB, ADMIN_SECRET)
  * @returns {Response}
  */
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+/**
+ * Handles admin panel requests.
+ * 
+ * @param {Request} request
+ * @param {object} env - Worker environment (DB, ADMIN_SECRET)
+ * @returns {Response}
+ */
 export async function handleAdmin(request, env) {
   const url = new URL(request.url);
+  const path = url.pathname;
 
-  // Auth check — use Authorization header (or query param fallback for GET status browser navigation)
-  let secret = '';
-  if (request.method === 'GET') {
-    secret = url.searchParams.get('secret') || '';
-    if (!secret) {
-      const authHeader = request.headers.get('Authorization') || '';
-      secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    }
-  } else {
-    const authHeader = request.headers.get('Authorization') || '';
-    secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  // Auth check — strictly use Authorization header
+  const authHeader = request.headers.get('Authorization') || '';
+  const secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+  const isAuthenticated = secret && secret === env.ADMIN_SECRET;
+
+  // Serve login page if unauthenticated and viewing the status page
+  if (request.method === 'GET' && path === '/api/admin/status' && !isAuthenticated) {
+    return new Response(getLoginHtml(), { headers: { 'Content-Type': 'text/html' } });
   }
 
-  if (!secret || secret !== env.ADMIN_SECRET) {
+  if (!isAuthenticated) {
     return new Response(
       JSON.stringify({ error: 'Unauthorized. Provide Authorization: Bearer YOUR_ADMIN_SECRET header.' }),
       { status: 401, headers: { 'Content-Type': 'application/json' } }
     );
   }
-
-  const path = url.pathname;
 
   // GET /api/admin/status — Show all nodes and file stats as a beautiful HTML page
   if (request.method === 'GET' && path === '/api/admin/status') {
@@ -75,9 +89,9 @@ async function handleStatusPage(request, env, secret) {
 
   const nodeRows = nodes.map(node => `
     <tr style="border-bottom: 1px solid #333;">
-      <td style="padding: 12px; font-weight: bold; color: #7ee787;">${node.node_id}</td>
-      <td style="padding: 12px; font-family: monospace; font-size: 12px; color: #8b949e;">${node.account_id.slice(0, 8)}...${node.account_id.slice(-4)}</td>
-      <td style="padding: 12px;">${node.bucket_name}</td>
+      <td style="padding: 12px; font-weight: bold; color: #7ee787;">${escapeHtml(node.node_id)}</td>
+      <td style="padding: 12px; font-family: monospace; font-size: 12px; color: #8b949e;">${escapeHtml(node.account_id.slice(0, 8))}...${escapeHtml(node.account_id.slice(-4))}</td>
+      <td style="padding: 12px;">${escapeHtml(node.bucket_name)}</td>
       <td style="padding: 12px;">
         <div style="background: #21262d; border-radius: 6px; height: 16px; width: 120px;">
           <div style="background: ${node.usage_percent > 85 ? '#f85149' : node.usage_percent > 60 ? '#e3b341' : '#3fb950'}; width: ${Math.min(node.usage_percent, 100)}%; height: 100%; border-radius: 6px;"></div>
@@ -89,7 +103,7 @@ async function handleStatusPage(request, env, secret) {
           ${node.is_active ? '✅ Active' : '🔴 Full / Disabled'}
         </span>
       </td>
-      <td style="padding: 12px; font-size: 12px; color: #8b949e;">${new Date(node.created_at).toLocaleDateString()}</td>
+      <td style="padding: 12px; font-size: 12px; color: #8b949e;">${escapeHtml(new Date(node.created_at).toLocaleDateString())}</td>
     </tr>
   `).join('');
 
@@ -120,11 +134,18 @@ async function handleStatusPage(request, env, secret) {
     button { background: #238636; color: white; border: none; border-radius: 8px; padding: 12px 24px; font-size: 14px; font-weight: bold; cursor: pointer; }
     button:hover { background: #2ea043; }
     .success { color: #3fb950; background: #1f4a2e; padding: 12px; border-radius: 8px; margin-top: 12px; display: none; }
+    .logout-btn { background: #f85149; margin-left: auto; display: block; margin-bottom: 20px; }
+    .logout-btn:hover { background: #da3633; }
   </style>
 </head>
 <body>
-  <h1>🛡️ Sharemate Admin Panel</h1>
-  <p class="subtitle">Storage Node Status Dashboard — Keep this URL secret!</p>
+  <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+    <div>
+      <h1>🛡️ Sharemate Admin Panel</h1>
+      <p class="subtitle" style="margin-bottom: 0;">Storage Node Status Dashboard — Keep your access secret!</p>
+    </div>
+    <button class="logout-btn" onclick="logout()">Logout</button>
+  </div>
 
   <div class="stats-grid">
     <div class="stat-card">
@@ -204,7 +225,13 @@ async function handleStatusPage(request, env, secret) {
   </div>
 
   <script>
-    const ADMIN_TOKEN = '${secret}';
+    const ADMIN_TOKEN = sessionStorage.getItem('admin_secret') || '';
+    
+    function logout() {
+      sessionStorage.removeItem('admin_secret');
+      window.location.reload();
+    }
+
     async function addNode() {
       const data = {
         node_id: document.getElementById('nodeId').value.trim(),
@@ -291,4 +318,78 @@ function jsonError(message, status = 500) {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+function getLoginHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sharemate Admin — Login</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; padding: 16px; }
+    .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 32px; width: 100%; max-width: 400px; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+    h1 { color: #58a6ff; font-size: 24px; margin-bottom: 24px; }
+    label { display: block; font-size: 14px; color: #8b949e; text-align: left; margin-bottom: 8px; }
+    input { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 12px; color: #c9d1d9; font-size: 14px; margin-bottom: 20px; text-align: center; }
+    input:focus { outline: none; border-color: #58a6ff; }
+    button { width: 100%; background: #238636; color: white; border: none; border-radius: 8px; padding: 12px; font-size: 14px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+    button:hover { background: #2ea043; }
+    .error { color: #f85149; background: rgba(248, 81, 73, 0.1); border: 1px solid rgba(248, 81, 73, 0.2); border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 16px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🛡️ Admin Area</h1>
+    <form id="loginForm" onsubmit="handleLogin(event)">
+      <label for="secret">Enter Admin Secret Key</label>
+      <input type="password" id="secret" required placeholder="••••••••••••••••" />
+      <button type="submit">Authenticate</button>
+      <div class="error" id="errorMsg"></div>
+    </form>
+  </div>
+  <script>
+    // If we already have a session secret, try to load status dashboard directly
+    const sessionSecret = sessionStorage.getItem('admin_secret');
+    if (sessionSecret) {
+      loadDashboard(sessionSecret);
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+      const secret = document.getElementById('secret').value.trim();
+      if (!secret) return;
+      await loadDashboard(secret);
+    }
+
+    async function loadDashboard(secret) {
+      const errorMsg = document.getElementById('errorMsg');
+      errorMsg.style.display = 'none';
+
+      try {
+        const response = await fetch('/api/admin/status', {
+          headers: { 'Authorization': 'Bearer ' + secret }
+        });
+        if (response.ok) {
+          sessionStorage.setItem('admin_secret', secret);
+          const html = await response.text();
+          document.open();
+          document.write(html);
+          document.close();
+        } else {
+          sessionStorage.removeItem('admin_secret');
+          const data = await response.json().catch(() => ({}));
+          errorMsg.textContent = data.error || 'Authentication failed. Please check your secret.';
+          errorMsg.style.display = 'block';
+        }
+      } catch (err) {
+        errorMsg.textContent = 'Network error: ' + err.message;
+        errorMsg.style.display = 'block';
+      }
+    }
+  </script>
+</body>
+</html>`;
 }

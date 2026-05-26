@@ -113,8 +113,8 @@ export async function hashOtp(otp, pin, secret) {
  */
 export function calculateExpiry(expirySeconds) {
   if (!expirySeconds || expirySeconds <= 0) {
-    // No expiry: set to 10 years from now
-    return new Date(Date.now() + 10 * 365 * 24 * 60 * 60 * 1000).toISOString();
+    // No expiry: set to 30 days from now (stricter security default)
+    return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   }
   return new Date(Date.now() + expirySeconds * 1000).toISOString();
 }
@@ -176,4 +176,27 @@ export function validateFileExtension(filename) {
  */
 export function getCurrentHourBucket() {
   return new Date().toISOString().slice(0, 13); // "YYYY-MM-DDTHH"
+}
+
+/**
+ * Verifies the Cloudflare Turnstile token from the client.
+ */
+export async function verifyTurnstileToken(token, secretKey, isDevelopment = false) {
+  if (!secretKey) return !!isDevelopment;
+  if (!token) return false;
+
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: `secret=${encodeURIComponent(secretKey)}&response=${encodeURIComponent(token)}`,
+    });
+    const result = await response.json();
+    return !!result.success;
+  } catch (error) {
+    console.error('Turnstile verification request error:', error);
+    return false;
+  }
 }
