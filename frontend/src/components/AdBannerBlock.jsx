@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Heart, Zap, Star } from 'lucide-react';
 import AdsterraBanner from './AdsterraBanner';
+import { SUPPORT_URL } from './SupportLink';
 
 /* ─── All Ad Unit Keys ──────────────────────────────────────────────── */
 const ADS = {
@@ -12,7 +13,7 @@ const ADS = {
     skyscraper:   { key: '3cd55b124155de1731ad47a097664c4f', w: 160, h: 600 },
 };
 const SRC = (key) => `https://www.highperformanceformat.com/${key}/invoke.js`;
-export const SPONSOR_LINK = 'https://www.effectivecpmnetwork.com/n91mnvw2a?key=8774069cbbd7e699ed980c9558afa37d';
+export const SPONSOR_LINK = SUPPORT_URL;
 
 /* ─── Variant styles ────────────────────────────────────────────────── */
 const VARIANTS = {
@@ -60,7 +61,7 @@ const SupportPrompt = ({ variant, showSponsorLink }) => {
                         letterSpacing: '0.06em', textTransform: 'uppercase', transition: 'background 0.2s',
                     }}
                 >
-                    <Heart size={10} /> View Sponsor & Support Us <ExternalLink size={9} />
+                    <Heart size={10} /> Help Us Grow <ExternalLink size={9} />
                 </a>
             )}
         </div>

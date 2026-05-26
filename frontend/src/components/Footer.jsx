@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import SupportLink from './SupportLink';
 
 // Footer ad — 728x90 leaderboard on desktop, 300x250 rectangle on mobile
 const FooterAdSlot = () => {
@@ -46,6 +47,7 @@ const Footer = () => {
             <FooterAdSlot />
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3">
                 <p className="text-xs text-gray-600">© 2026 ShareMate. All rights reserved.</p>
+                <SupportLink compact />
                 <div className="flex gap-6 text-xs text-gray-600">
                     <Link to="/privacy-policy" className="hover:text-gray-400 transition-colors">Privacy Policy</Link>
                     <Link to="/about" className="hover:text-gray-400 transition-colors">About</Link>

@@ -15,6 +15,7 @@ import PrivacyPolicy from './pages/PrivacyPolicy';
 import NotFound from './pages/NotFound';
 import DecorativeElements from './components/DecorativeElements';
 import DesktopSideAds from './components/DesktopSideAds';
+import AdBlockDetector from './components/AdBlockDetector';
 
 function App() {
   const [isMobile, setIsMobile] = useState(false);
@@ -30,6 +31,9 @@ function App() {
 
       <MotionConfig reducedMotion={isMobile ? "always" : "user"}>
         <Router>
+          {/* AdBlocker / DNS Blocker detector overlay */}
+          <AdBlockDetector />
+
           {/* Global sticky sidebar ads — left 160×600 + right 160×300 */}
           <DesktopSideAds />
 

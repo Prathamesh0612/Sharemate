@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS otp_attempts (
   UNIQUE(pin, ip_hash)
 );
 
+-- Admin audit log: tracks all admin panel actions
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  action       TEXT NOT NULL,
+  details      TEXT,
+  ip_address   TEXT,
+  created_at   TEXT DEFAULT (datetime('now'))
+);
+
 -- Indexes for fast lookups
 CREATE INDEX IF NOT EXISTS idx_files_pin          ON files(pin);
 CREATE INDEX IF NOT EXISTS idx_files_delete_token ON files(delete_token);
@@ -96,3 +105,4 @@ CREATE INDEX IF NOT EXISTS idx_files_expires      ON files(expires_at, is_delete
 CREATE INDEX IF NOT EXISTS idx_nodes_active       ON storage_nodes(is_active);
 CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup ON rate_limits(ip_hash, action, hour_bucket);
 CREATE INDEX IF NOT EXISTS idx_otp_attempts       ON otp_attempts(pin, ip_hash);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log    ON admin_audit_log(created_at);

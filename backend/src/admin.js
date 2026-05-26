@@ -9,7 +9,7 @@
  * Just open this URL and fill in the form!
  */
 
-import { getAllNodes, getFileStats, addNode } from './db.js';
+import { getAllNodes, getFileStats, addNode, logAdminAction } from './db.js';
 import { formatBytes } from './crypto-utils.js';
 
 /**
@@ -21,12 +21,23 @@ import { formatBytes } from './crypto-utils.js';
  */
 export async function handleAdmin(request, env) {
   const url = new URL(request.url);
-  const secret = url.searchParams.get('secret');
 
-  // Auth check — reject if secret is wrong
+  // Auth check — use Authorization header (or query param fallback for GET status browser navigation)
+  let secret = '';
+  if (request.method === 'GET') {
+    secret = url.searchParams.get('secret') || '';
+    if (!secret) {
+      const authHeader = request.headers.get('Authorization') || '';
+      secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+    }
+  } else {
+    const authHeader = request.headers.get('Authorization') || '';
+    secret = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  }
+
   if (!secret || secret !== env.ADMIN_SECRET) {
     return new Response(
-      JSON.stringify({ error: 'Unauthorized. Provide ?secret=YOUR_ADMIN_SECRET in the URL.' }),
+      JSON.stringify({ error: 'Unauthorized. Provide Authorization: Bearer YOUR_ADMIN_SECRET header.' }),
       { status: 401, headers: { 'Content-Type': 'application/json' } }
     );
   }
@@ -40,7 +51,7 @@ export async function handleAdmin(request, env) {
 
   // POST /api/admin/add-node — Add a new Cloudflare R2 account
   if (request.method === 'POST' && path === '/api/admin/add-node') {
-    return await handleAddNode(request, env);
+    return await handleAddNode(request, env, secret);
   }
 
   return new Response(JSON.stringify({ error: 'Admin route not found.' }), {
@@ -193,6 +204,7 @@ async function handleStatusPage(request, env, secret) {
   </div>
 
   <script>
+    const ADMIN_TOKEN = '${secret}';
     async function addNode() {
       const data = {
         node_id: document.getElementById('nodeId').value.trim(),
@@ -209,9 +221,12 @@ async function handleStatusPage(request, env, secret) {
       }
 
       try {
-        const res = await fetch('/api/admin/add-node?secret=${secret}', {
+        const res = await fetch('/api/admin/add-node', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + ADMIN_TOKEN,
+          },
           body: JSON.stringify(data),
         });
         const json = await res.json();
@@ -234,7 +249,7 @@ async function handleStatusPage(request, env, secret) {
 /**
  * Handles POST /api/admin/add-node — adds a new R2 account
  */
-async function handleAddNode(request, env) {
+async function handleAddNode(request, env, adminSecret) {
   let body;
   try {
     body = await request.json();
@@ -250,6 +265,15 @@ async function handleAddNode(request, env) {
 
   try {
     await addNode(env.DB, { node_id, account_id, access_key_id, secret_access_key, bucket_name, bytes_limit });
+
+    // Audit log
+    const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    await logAdminAction(env.DB, {
+      action: 'add_node',
+      details: `Added storage node "${node_id}" (bucket: ${bucket_name})`,
+      ip_address: ip,
+    });
+
     return new Response(JSON.stringify({ success: true, message: `Node ${node_id} added successfully!` }), {
       headers: { 'Content-Type': 'application/json' },
     });
@@ -257,7 +281,8 @@ async function handleAddNode(request, env) {
     if (err.message?.includes('UNIQUE constraint failed')) {
       return jsonError(`A node with ID "${node_id}" already exists. Choose a different node_id.`, 409);
     }
-    return jsonError(err.message, 500);
+    console.error('Admin add-node error:', err);
+    return jsonError('Failed to add node. Please try again.', 500);
   }
 }
 

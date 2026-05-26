@@ -3,24 +3,32 @@
  * All use the built-in Web Crypto API (no npm packages needed)
  */
 
-// Blocked file extensions — same list as existing Flask backend
+// Blocked file extensions — comprehensive list to prevent malware uploads
 export const BLOCKED_EXTENSIONS = [
+  // Executables & installers
   'exe', 'bat', 'sh', 'cmd', 'ps1', 'vbs', 'msi', 'jar',
   'dll', 'scr', 'pif', 'com', 'cpl', 'img', 'dmg', 'ipa',
-  'bin', 'reg', 'hta', 'wsf', 'lnk',
+  'bin', 'reg', 'hta', 'wsf', 'lnk', 'appx', 'msix',
+  // Package formats
+  'apk', 'deb', 'rpm', 'snap', 'flatpak', 'pkg',
+  // Script / macro formats
+  'vb', 'vbe', 'js', 'jse', 'wsh', 'msp', 'mst',
+  'cpl', 'inf', 'scf', 'sct', 'cab',
+  // Office macros
+  'docm', 'xlsm', 'pptm', 'dotm', 'xltm',
 ];
 
 // Max file size: 2 GB (matching Flask backend)
 export const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024 * 1024;
 
 /**
- * Generates a cryptographically random 6-digit numeric PIN.
- * Always exactly 6 digits (100000–999999).
+ * Generates a cryptographically random 8-digit numeric PIN.
+ * Always exactly 8 digits (10000000–99999999).
  */
 export function generatePin() {
-  const array = new Uint8Array(6);
+  const array = new Uint8Array(8);
   crypto.getRandomValues(array);
-  const firstDigit = 1 + (array[0] % 9); // 1-9 (ensures it is exactly 6 digits)
+  const firstDigit = 1 + (array[0] % 9); // 1-9 (ensures it is exactly 8 digits)
   const remainingDigits = Array.from(array.slice(1)).map(b => String(b % 10)).join('');
   return `${firstDigit}${remainingDigits}`;
 }
@@ -144,14 +152,20 @@ export async function hashIp(ip, salt) {
 
 /**
  * Validates a filename's extension against the blocked list.
- * 
+ * Checks ALL parts of the filename to prevent double-extension bypasses
+ * like "malware.exe.pdf" or "payload.ps1.txt".
+ *
  * @param {string} filename
  * @returns {{ ok: boolean, extension?: string }}
  */
 export function validateFileExtension(filename) {
-  const ext = filename.split('.').pop()?.toLowerCase() || '';
-  if (BLOCKED_EXTENSIONS.includes(ext)) {
-    return { ok: false, extension: ext };
+  const parts = filename.split('.');
+  // Check every extension segment (skip the first part which is the name)
+  for (let i = 1; i < parts.length; i++) {
+    const ext = parts[i].toLowerCase();
+    if (BLOCKED_EXTENSIONS.includes(ext)) {
+      return { ok: false, extension: ext };
+    }
   }
   return { ok: true };
 }

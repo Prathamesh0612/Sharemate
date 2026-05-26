@@ -168,14 +168,14 @@ async function requestAndSaveText({
     }),
   });
 
-  const { file_id, pin, deleteToken, expires_at, rawOtp } = res;
+  const { file_id, pin, deleteToken, expires_at } = res;
   const shareUrl = buildShareUrl(pin, password, deliveryMode, file_id);
 
   // For email mode, confirm-upload triggers email sending
   if (parseDeliveryModes(deliveryMode).includes('email')) {
     await cfFetch('/api/confirm-upload', {
       method: 'POST',
-      body: JSON.stringify({ file_id, shareUrl, rawOtp }),
+      body: JSON.stringify({ file_id, shareUrl }),
     });
   }
 
@@ -223,7 +223,7 @@ async function uploadSingleFile(file, opts, onProgress) {
     }),
   });
 
-  const { presignedUploadUrl, file_id, pin, node_id, deleteToken, expires_at, rawOtp } = uploadRes;
+  const { presignedUploadUrl, file_id, pin, node_id, deleteToken, expires_at } = uploadRes;
 
   // STEP 5: Upload encrypted bytes directly to R2 (bypasses Vercel!)
   onProgress(40, `Uploading ${file.name}...`);
@@ -245,9 +245,7 @@ async function uploadSingleFile(file, opts, onProgress) {
     body: JSON.stringify({
       file_id,
       node_id,
-      actualFileSize: encryptedBuffer.byteLength,
       shareUrl,
-      rawOtp,
     }),
   });
 

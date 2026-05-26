@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Loader2, Shield, ExternalLink, ArrowDown, Heart, Zap, CheckCircle } from 'lucide-react';
+import { Loader2, Shield, ExternalLink, Heart, CheckCircle } from 'lucide-react';
 import AdsterraBanner from './AdsterraBanner';
 
 /* ─── Ad Unit Keys ────────────────────────────────────────────────── */
@@ -10,8 +10,8 @@ const ADS = {
 };
 const SRC = (key) => `https://www.highperformanceformat.com/${key}/invoke.js`;
 
-// EffectiveCPM direct / sponsored link
-const SPONSOR_LINK = 'https://www.effectivecpmnetwork.com/n91mnvw2a?key=8774069cbbd7e699ed980c9558afa37d';
+// First-party support/donation link
+const SUPPORT_LINK = 'https://superprofile.bio/vp/help-us-grow--%F0%9F%8C%B1%F0%9F%93%88';
 
 /* ─── Animated Arrow ──────────────────────────────────────────────── */
 const BouncingArrow = () => (
@@ -35,10 +35,6 @@ const BouncingArrow = () => (
                 0%, 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0.4); }
                 50% { box-shadow: 0 0 0 8px rgba(16,185,129,0); }
             }
-            @keyframes adBlink {
-                0%, 100% { opacity: 1; }
-                50% { opacity: 0.5; }
-            }
         `}</style>
     </div>
 );
@@ -48,8 +44,8 @@ const ClickPrompt = ({ phase }) => {
     const msgs = {
         waiting: {
             emoji: '⚡',
-            title: 'Support ShareMate for FREE!',
-            sub: 'Click the ad below & come back to continue — it costs you nothing!',
+            title: 'Support ShareMate',
+            sub: 'Ads help keep transfers free. You can also support us directly.',
             color: '#10b981',
         },
         done: {
@@ -79,6 +75,14 @@ const ClickPrompt = ({ phase }) => {
 const AdGate = ({ open, title = 'Secure Verification', description, actionLabel, onComplete }) => {
     const [countdown, setCountdown] = useState(5);
     const [adClicked, setAdClicked] = useState(false);
+    const [isMobile, setIsMobile] = useState(false);
+
+    useEffect(() => {
+        const checkMobile = () => setIsMobile(window.innerWidth < 480);
+        checkMobile();
+        window.addEventListener('resize', checkMobile);
+        return () => window.removeEventListener('resize', checkMobile);
+    }, []);
 
     useEffect(() => {
         if (!open) { setCountdown(5); setAdClicked(false); return; }
@@ -99,15 +103,17 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
         <div style={{
             position: 'fixed', inset: 0, zIndex: 99999,
             background: 'rgba(6,8,17,0.97)', backdropFilter: 'blur(24px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+            display: 'flex', flexDirection: 'column', alignItems: 'center',
+            justifyContent: 'flex-start', overflowY: 'auto', padding: isMobile ? '12px 8px' : '24px 16px',
         }}>
             <div style={{
                 width: '100%', maxWidth: 380,
                 background: 'linear-gradient(135deg, #0a0f1a, #0d1425)',
                 border: '1px solid rgba(255,255,255,0.1)',
-                borderRadius: 28, padding: '28px 24px',
+                borderRadius: 28, padding: isMobile ? '20px 16px' : '28px 24px',
                 boxShadow: '0 40px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(59,90,242,0.15)',
                 position: 'relative', overflow: 'hidden', textAlign: 'center',
+                margin: 'auto 0',
             }}>
                 {/* Top glow line */}
                 <div style={{
@@ -117,17 +123,17 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
 
                 {/* Shield icon + title */}
                 <div style={{
-                    width: 48, height: 48, borderRadius: 16,
+                    width: isMobile ? 40 : 48, height: isMobile ? 40 : 48, borderRadius: 16,
                     background: 'rgba(59,90,242,0.12)', border: '1px solid rgba(59,90,242,0.3)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    margin: '0 auto 12px',
+                    margin: isMobile ? '0 auto 8px' : '0 auto 12px',
                 }}>
-                    <Shield size={22} color="#60a5fa" />
+                    <Shield size={isMobile ? 18 : 22} color="#60a5fa" />
                 </div>
-                <h3 style={{ color: '#fff', fontWeight: 800, fontSize: 17, margin: '0 0 4px', fontFamily: 'Space Grotesk, sans-serif' }}>
+                <h3 style={{ color: '#fff', fontWeight: 800, fontSize: isMobile ? 15 : 17, margin: '0 0 4px', fontFamily: 'Space Grotesk, sans-serif' }}>
                     {title}
                 </h3>
-                <p style={{ color: '#6b7280', fontSize: 11, lineHeight: 1.6, margin: '0 0 16px' }}>{description}</p>
+                <p style={{ color: '#6b7280', fontSize: 10, lineHeight: 1.5, margin: isMobile ? '0 0 10px' : '0 0 16px' }}>{description}</p>
 
                 {/* Click prompt */}
                 <ClickPrompt phase={loading ? 'waiting' : 'done'} />
@@ -139,7 +145,7 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
                 <div
                     onClick={() => setAdClicked(true)}
                     style={{
-                        display: 'flex', justifyContent: 'center', margin: '8px 0',
+                        display: 'flex', justifyContent: 'center', margin: isMobile ? '4px 0' : '8px 0',
                         cursor: 'pointer',
                         outline: adClicked ? '2px solid #10b981' : '2px dashed rgba(16,185,129,0.4)',
                         borderRadius: 14, padding: 4,
@@ -155,33 +161,33 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
                     />
                 </div>
 
-                {/* Sponsored link button */}
+                {/* Support link button */}
                 <a
-                    href={SPONSOR_LINK}
+                    href={SUPPORT_LINK}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setAdClicked(true)}
                     style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                        width: '100%', padding: '10px 0', borderRadius: 12, marginTop: 8, marginBottom: 10,
+                        width: '100%', padding: isMobile ? '8px 0' : '10px 0', borderRadius: 12, marginTop: isMobile ? 4 : 8, marginBottom: isMobile ? 6 : 10,
                         background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.25)',
-                        color: '#10b981', fontSize: 11, fontWeight: 700, textDecoration: 'none',
+                        color: '#10b981', fontSize: isMobile ? 10 : 11, fontWeight: 700, textDecoration: 'none',
                         letterSpacing: '0.05em', textTransform: 'uppercase',
                         transition: 'background 0.2s',
                     }}
                 >
                     <Heart size={12} />
-                    View Our Sponsor & Support Us
+                    Help Us Grow
                     <ExternalLink size={11} />
                 </a>
 
                 {/* Progress / Continue button */}
                 {loading ? (
                     <div style={{
-                        padding: '14px 0', borderRadius: 16,
+                        padding: isMobile ? '10px 0' : '14px 0', borderRadius: 16,
                         border: '1px solid rgba(16,185,129,0.2)',
                         background: 'rgba(16,185,129,0.05)',
-                        color: '#10b981', fontWeight: 800, fontSize: 11,
+                        color: '#10b981', fontWeight: 800, fontSize: isMobile ? 10 : 11,
                         letterSpacing: '0.1em', textTransform: 'uppercase',
                         display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
                     }}>
@@ -193,9 +199,9 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
                     <button
                         onClick={onComplete}
                         style={{
-                            width: '100%', padding: '14px 0', borderRadius: 16,
+                            width: '100%', padding: isMobile ? '10px 0' : '14px 0', borderRadius: 16,
                             background: 'linear-gradient(135deg, #10b981, #059669)',
-                            color: '#fff', fontWeight: 800, fontSize: 12,
+                            color: '#fff', fontWeight: 800, fontSize: isMobile ? 11 : 12,
                             letterSpacing: '0.1em', textTransform: 'uppercase',
                             border: 'none', cursor: 'pointer',
                             boxShadow: '0 8px 24px rgba(16,185,129,0.3)',
@@ -217,3 +223,4 @@ const AdGate = ({ open, title = 'Secure Verification', description, actionLabel,
 };
 
 export default AdGate;
+

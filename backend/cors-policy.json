@@ -6,7 +6,8 @@
           "http://localhost:5173",
           "http://localhost:5174",
           "https://sharemate.vercel.app",
-          "https://sharemate.live"
+          "https://sharemate.live",
+          "https://www.sharemate.live"
         ],
         "methods": [
           "GET",

@@ -1,47 +1,43 @@
-# Python temporary files
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-build/
-develop-eggs/
+# ── Node / Vite ─────────────────────────────────────────────────────────────
+node_modules/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
+.vite/
+*.local
 
-# Development / Secrets
+# ── Cloudflare Workers ───────────────────────────────────────────────────────
+.wrangler/
+.dev.vars          # ← LOCAL secrets only — NEVER commit
+
+# ── Environment / Secrets ────────────────────────────────────────────────────
 .env
-instance/
-.venv
-venv/
-ENV/
+.env.local
+.env.*.local
+SHAREMATE_SECRETS.txt   # ← your secrets file — NEVER commit
+*.secret
+*.key
+*.pem
 
-# Databases
-*.db
-*.sqlite3
-
-# Logs
-*.log
-
-# OS files
+# ── OS junk ─────────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+desktop.ini
 
+# ── Editor ──────────────────────────────────────────────────────────────────
+.vscode/settings.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
 
+# ── Logs ────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ── Build / Deploy ──────────────────────────────────────────────────────────
 .vercel
+build/
 
-# ShareMate Private Secrets
-SHAREMATE_SECRETS.txt
-.env.local
+# ── Archive (old code — keep locally, don't push) ───────────────────────────
+_archive/

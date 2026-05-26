@@ -19,20 +19,9 @@ database_id = "04fafbe0-ece3-456b-b6cd-97c813b338d6"
 crons = ["0 * * * *"]
 
 # ============================================================
-# ENVIRONMENT VARIABLES (non-secret — safe to commit)
+# ENVIRONMENT VARIABLES (Managed by Doppler)
 # ============================================================
-[vars]
-# Secret admin panel password — change this!
-ADMIN_SECRET = "SM_ADMIN_f4b7c2d9e0a1b3c5e6f8d9a0b2c4e6f8a0b2c4d6e8f0a2b4c6d8e0f2a4b6c8d"
 
-# Your Cloudflare Worker URL (fill in after first deploy)
-WORKER_URL = "https://sharemate-backend.noreply-sharemate.workers.dev"
-
-# Your Vercel frontend URL (for CORS)
-FRONTEND_URL = "https://sharemate.vercel.app"
-
-# Sender email address (must be verified in Resend or Brevo)
-FROM_EMAIL = "ShareMate <no.reply@sharemate.live>"
 
 # ============================================================
 # SECRETS — Set these with `npx wrangler secret put SECRET_NAME`

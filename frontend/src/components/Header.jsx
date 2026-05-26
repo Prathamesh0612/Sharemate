@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Upload, Download, Info, Layers, Menu, X, Plug, Users, Shield } from 'lucide-react';
+import SupportLink from './SupportLink';
 
 const navLinks = [
     { name: 'Send', path: '/upload', icon: <Upload size={15} /> },
@@ -70,6 +71,7 @@ const Header = () => {
 
                 {/* CTA */}
                 <div className="hidden lg:flex items-center gap-3">
+                    <SupportLink compact />
                     <Link to="/upload" className="btn-primary text-sm px-5 py-2.5">
                         Get Started
                     </Link>
@@ -106,6 +108,9 @@ const Header = () => {
                         >
                             <div className="glass overflow-hidden w-full border border-white/10 shadow-[0_30px_60px_rgba(0,0,0,0.8)] bg-[#02040a]/40 backdrop-blur-[120px]">
                                 <div className="flex flex-col p-2">
+                                    <div className="px-3 py-2">
+                                        <SupportLink className="w-full" />
+                                    </div>
                                     {navLinks.map((item) => (
                                         <div key={item.name}>
                                             <Link

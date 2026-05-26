@@ -18,6 +18,9 @@ import {
   getFileByPin, getFileByPinNoIncrement,
   decrementNodeUsage, markFileDeleted, getFileByDeleteToken,
   checkOtpResendAllowed, recordOtpResend,
+  checkAndIncrementRateLimit,
+  checkOtpAttempts, incrementOtpAttempts, clearOtpAttempts,
+  logAdminAction,
 } from './db.js';
 import { getPresignedUploadUrl, getPresignedDownloadUrl, getPresignedDeleteUrl } from './storage.js';
 import {
@@ -29,69 +32,20 @@ import { handleAdmin } from './admin.js';
 import { sendOtpEmail } from './email.js';
 
 // ============================================================
-// IN-MEMORY SECURITY MECHANISMS (100% Free, Zero D1 Reads/Writes!)
+// CONSTANTS & IN-MEMORY CACHES
 // ============================================================
-const memoryRateLimits = new Map();
-const memoryOtpAttempts = new Map();
+// Expired-PIN cache survives cold starts for DDoS protection (best-effort)
 const memoryExpiredPins = new Set();
 const MAX_EXPIRY_SECONDS = 7 * 24 * 60 * 60;
 const MAX_DOWNLOADS = 10;
 const MAX_EMAIL_RECIPIENTS = 3;
 
-function checkMemoryRateLimit(ipHash, action, maxCount, windowMs = 3600000) {
-  const now = Date.now();
-  const key = `${ipHash}:${action}`;
-  const record = memoryRateLimits.get(key);
+// Validation patterns
+const PIN_REGEX = /^\d{4,12}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOOKUP_REGEX = /^(\d{4,12}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
-  if (!record) {
-    memoryRateLimits.set(key, { count: 1, resetTime: now + windowMs });
-    return true;
-  }
-
-  if (now > record.resetTime) {
-    memoryRateLimits.set(key, { count: 1, resetTime: now + windowMs });
-    return true;
-  }
-
-  if (record.count >= maxCount) {
-    return false; // Rate limited
-  }
-
-  record.count += 1;
-  return true;
-}
-
-function checkMemoryOtpAttempts(pin, ipHash, maxAttempts = 5, windowMs = 900000) { // 15 mins
-  const now = Date.now();
-  const key = `${pin}:${ipHash}`;
-  const record = memoryOtpAttempts.get(key);
-
-  if (!record) return true;
-
-  if (now > record.resetTime) {
-    memoryOtpAttempts.delete(key);
-    return true;
-  }
-
-  return record.attempts < maxAttempts;
-}
-
-function incrementMemoryOtpAttempts(pin, ipHash, windowMs = 900000) {
-  const now = Date.now();
-  const key = `${pin}:${ipHash}`;
-  const record = memoryOtpAttempts.get(key);
-
-  if (!record) {
-    memoryOtpAttempts.set(key, { attempts: 1, resetTime: now + windowMs });
-  } else {
-    record.attempts += 1;
-  }
-}
-
-function clearMemoryOtpAttempts(pin, ipHash) {
-  const key = `${pin}:${ipHash}`;
-  memoryOtpAttempts.delete(key);
-}
+// (Rate limiting and OTP brute-force protection now use D1 — see db.js)
 
 // ============================================================
 // MAIN WORKER ENTRY
@@ -116,9 +70,10 @@ export default {
         return withCors(await handleResolvePin(pin, request, env, ctx), request, env);
       }
       if (path.startsWith('/api/admin/')) return withCors(await handleAdmin(request, env), request, env);
-      if (path === '/api/cron-cleanup' && request.method === 'GET') {
-        const secret = url.searchParams.get('secret');
-        if (!secret || secret !== env.ADMIN_SECRET) {
+      if (path === '/api/cron-cleanup' && request.method === 'POST') {
+        const authHeader = request.headers.get('Authorization') || '';
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+        if (!token || token !== env.ADMIN_SECRET) {
           return withCors(jsonError('Unauthorized', 401), request, env);
         }
         ctx.waitUntil(cleanupExpiredFiles(env));
@@ -128,7 +83,7 @@ export default {
       return withCors(jsonError('Route not found', 404), request, env);
     } catch (err) {
       console.error('Worker error:', err);
-      return withCors(jsonError(`Internal server error: ${err.message}`, 500), request, env);
+      return withCors(jsonError('An internal error occurred. Please try again later.', 500), request, env);
     }
   },
 
@@ -214,10 +169,10 @@ async function handleRequestUpload(request, env) {
   }
 
   // ── Rate limiting: 20 uploads per IP per hour ────────────────────────────────
-  const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '0.0.0.0';
+  const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
-  const allowed = checkMemoryRateLimit(ipHash, 'upload', 20);
-  if (!allowed) return jsonError('Too many uploads. You have reached the limit of 20 uploads per hour. Please try again later.', 429);
+  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload', 20);
+  if (!allowed) return jsonError('Too many uploads. Please try again later.', 429);
 
   // ── Generate IDs and tokens ──────────────────────────────────────────────────
   const file_id      = generateUUID();
@@ -259,7 +214,6 @@ async function handleRequestUpload(request, env) {
       deleteToken,
       expires_at,
       needsConfirm: modes.includes('email'),
-      rawOtp,
     });
   }
 
@@ -291,7 +245,6 @@ async function handleRequestUpload(request, env) {
     node_id: node.node_id,
     deleteToken,
     expires_at,
-    rawOtp,
   });
 }
 
@@ -307,35 +260,37 @@ async function handleConfirmUpload(request, env) {
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400); }
 
-  const { file_id, node_id, actualFileSize, shareUrl } = body;
+  const { file_id, node_id, shareUrl } = body;
 
   if (!file_id) return jsonError('Missing required field: file_id', 400);
+  if (!UUID_REGEX.test(file_id)) return jsonError('Invalid file_id format.', 400);
 
-  // Update node storage usage (for file uploads)
-  if (node_id && actualFileSize) {
-    await updateNodeUsage(env.DB, node_id, actualFileSize);
-  }
-
-  // Check if this file uses email delivery — if so, send the OTP email
+  // Look up the file to get its TRUSTED file_size from DB (never trust frontend)
   const file = await env.DB
-    .prepare(`SELECT delivery_mode, recipient_emails, otp_hash, pin, expires_at, original_filename FROM files WHERE file_id = ?`)
+    .prepare(`SELECT delivery_mode, recipient_emails, otp_hash, otp_length, otp_type, pin, expires_at, original_filename, file_size, node_id FROM files WHERE file_id = ?`)
     .bind(file_id)
     .first();
 
   if (!file) return jsonError('File record not found.', 404);
 
+  // Update node storage usage using TRUSTED DB file_size (not frontend actualFileSize)
+  if (file.node_id && file.file_size) {
+    await updateNodeUsage(env.DB, file.node_id, file.file_size);
+  }
+
   const allowedModes = parseDeliveryModes(file.delivery_mode);
   if (allowedModes.includes('email') && shareUrl) {
-    // Get the raw OTP from the DB — wait, we only store the HASH.
-    // The OTP was generated in request-upload. Problem: we need the RAW OTP to send in email.
-    // Solution: regenerate OTP using a deterministic approach... actually we can't.
-    // Better solution: store raw OTP temporarily and clear it after email is sent.
-    // Since we stored the hash only (secure), we need the shareUrl from frontend.
-    // The frontend sends us the shareUrl which already includes the OTP as a query param.
-    // Actually... let's store the raw OTP temporarily in D1 and delete after sending.
-    // SIMPLER: generate OTP in confirm-upload (not request-upload), store raw temporarily.
-    // For now: the frontend sends back the raw OTP for us to include in the email.
-    const { rawOtp } = body;
+    // Generate OTP server-side (never receive from frontend)
+    const otpLength = file.otp_length || 6;
+    const otpType = file.otp_type || 'numeric';
+    const rawOtp = generateOtp(otpLength, otpType);
+    const otpHash = await hashOtp(rawOtp, file.pin, env.OTP_SECRET);
+
+    // Update the OTP hash in the database
+    await env.DB
+      .prepare(`UPDATE files SET otp_hash = ? WHERE file_id = ?`)
+      .bind(otpHash, file_id)
+      .run();
 
     const emails = JSON.parse(file.recipient_emails || '[]');
     const emailPromises = emails.map(email => {
@@ -351,7 +306,7 @@ async function handleConfirmUpload(request, env) {
 
       return sendOtpEmail({
         to: email,
-        otp: rawOtp || '------',
+        otp: rawOtp,
         pin: file.pin,
         shareUrl: personalizedUrl,
         filename: file.original_filename,
@@ -384,16 +339,16 @@ async function handleConfirmUpload(request, env) {
 // Returns presigned download URL + all file metadata for decryption.
 // ============================================================
 async function handleResolvePin(pin, request, env, ctx) {
-  if (!pin || !/^\d{4,12}$/.test(pin)) {
+  if (!pin || !PIN_REGEX.test(pin)) {
     return jsonError('Invalid PIN format.', 400);
   }
 
-  // ── Rate limiting: 100 PIN resolutions per IP per hour (100% Free V8 Memory) ──
-  const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '0.0.0.0';
+  // ── Rate limiting: 100 PIN resolutions per IP per hour (D1-backed, survives cold starts) ──
+  const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
-  const allowed = checkMemoryRateLimit(ipHash, 'resolve_pin', 100);
+  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'resolve_pin', 100);
   if (!allowed) {
-    return jsonError('Too many attempts. You have reached the limit of 100 PIN lookups per hour. Please try again later.', 429);
+    return jsonError('Too many attempts. Please try again later.', 429);
   }
 
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
@@ -442,15 +397,16 @@ async function handleValidateOtp(request, env, ctx) {
   const { pin, file_id, email, otp } = body;
   const lookupValue = pin || file_id;
   if (!lookupValue || !email || !otp) return jsonError('Missing required fields: pin or file_id, email, otp', 400);
+  if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
 
-  // Rate limit: 10 OTP validation attempts per IP per hour
+  // Rate limit: 10 OTP validation attempts per IP per hour (D1-backed)
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
-  const allowed = checkMemoryRateLimit(ipHash, 'validate_otp', 10);
+  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'validate_otp', 10);
   if (!allowed) return jsonError('Too many validation attempts. Please wait before trying again.', 429);
 
-  // OTP brute force check: 5 attempts per 15 minutes per lookupValue per IP
-  const canAttempt = checkMemoryOtpAttempts(lookupValue, ipHash);
+  // OTP brute force check: 5 attempts per 15 minutes per lookupValue per IP (D1-backed)
+  const canAttempt = await checkOtpAttempts(env.DB, lookupValue, ipHash);
   if (!canAttempt) return jsonError('Too many incorrect OTP attempts. Please wait 15 minutes.', 429);
 
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
@@ -480,19 +436,19 @@ async function handleValidateOtp(request, env, ctx) {
   const recipientEmails = JSON.parse(file.recipient_emails || '[]');
   const normalizedEmail = email.trim().toLowerCase();
   if (!recipientEmails.map(e => e.toLowerCase()).includes(normalizedEmail)) {
-    incrementMemoryOtpAttempts(lookupValue, ipHash);
-    return jsonError('This email address is not a recipient of this file.', 403);
+    await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+    return jsonError('Invalid credentials.', 403);
   }
 
   // Validate OTP
   const expectedHash = await hashOtp(otp.trim(), canonicalPin, env.OTP_SECRET);
   if (expectedHash !== file.otp_hash) {
-    incrementMemoryOtpAttempts(lookupValue, ipHash);
+    await incrementOtpAttempts(env.DB, lookupValue, ipHash);
     return jsonError('Incorrect OTP. Please check and try again.', 401);
   }
 
   // OTP is correct! Clear brute-force attempts
-  clearMemoryOtpAttempts(lookupValue, ipHash);
+  await clearOtpAttempts(env.DB, lookupValue, ipHash);
 
   // Now increment download count and return the download URL
   await env.DB.prepare(`UPDATE files SET download_count = download_count + 1 WHERE file_id = ?`).bind(file.file_id).run();
@@ -524,11 +480,12 @@ async function handleResendOtp(request, env) {
   const { pin, file_id, email, shareUrl } = body;
   const lookupValue = pin || file_id;
   if (!lookupValue || !email) return jsonError('Missing required fields: pin or file_id, email', 400);
+  if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
 
-  // Rate limit: 5 resend attempts per IP per hour
+  // Rate limit: 5 resend attempts per IP per hour (D1-backed)
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
-  const allowed = checkMemoryRateLimit(ipHash, 'resend_otp', 5);
+  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'resend_otp', 5);
   if (!allowed) return jsonError('Too many resend attempts. Please wait before trying again.', 429);
 
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
@@ -755,16 +712,28 @@ function withCors(response, request, env) {
 }
 
 function corsHeaders(request, env) {
-  const origin = request.headers.get('Origin') || '*';
-  const allowed = env.FRONTEND_URL || '*';
-  
-  let finalAllowed = allowed;
-  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
-    finalAllowed = origin;
-  } else if (allowed === '*') {
-    finalAllowed = origin;
+  const origin = request.headers.get('Origin') || '';
+  const allowed = env.FRONTEND_URL;
+
+  // STRICT CORS: No wildcard fallback. If FRONTEND_URL is not set, reject cross-origin.
+  if (!allowed) {
+    return {
+      'Access-Control-Allow-Origin': 'null',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '86400',
+    };
   }
-  
+
+  const allowedOrigins = allowed.split(',').map(o => o.trim());
+
+  // Allow localhost in dev
+  if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
+    allowedOrigins.push(origin);
+  }
+
+  const finalAllowed = allowedOrigins.includes(origin) ? origin : allowedOrigins[0];
+
   return {
     'Access-Control-Allow-Origin': finalAllowed,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -791,7 +760,16 @@ function isValidEmail(email) {
 }
 
 // ============================================================
-// JSON helpers
+// JSON helpers (with security headers)
 // ============================================================
-function jsonOk(data)              { return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
-function jsonError(msg, status=400){ return new Response(JSON.stringify({ error: msg }), { status, headers: { 'Content-Type': 'application/json' } }); }
+const SECURITY_HEADERS = {
+  'Content-Type': 'application/json',
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function jsonOk(data)              { return new Response(JSON.stringify(data), { status: 200, headers: { ...SECURITY_HEADERS } }); }
+function jsonError(msg, status=400){ return new Response(JSON.stringify({ error: msg }), { status, headers: { ...SECURITY_HEADERS } }); }

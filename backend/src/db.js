@@ -356,3 +356,42 @@ export async function getFileStats(db) {
     textUploads:   textUploads?.count || 0,
   };
 }
+
+// ============================================================
+// ADMIN AUDIT LOGGING
+// ============================================================
+
+/**
+ * Logs an admin action for audit trail.
+ * Creates the table on first use if it doesn't exist.
+ */
+export async function logAdminAction(db, { action, details, ip_address }) {
+  try {
+    await db
+      .prepare(`
+        INSERT INTO admin_audit_log (action, details, ip_address)
+        VALUES (?, ?, ?)
+      `)
+      .bind(action, details || null, ip_address || null)
+      .run();
+  } catch (err) {
+    // Table might not exist yet — create it and retry
+    if (err.message?.includes('no such table')) {
+      await db.exec(`
+        CREATE TABLE IF NOT EXISTS admin_audit_log (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          action     TEXT NOT NULL,
+          details    TEXT,
+          ip_address TEXT,
+          created_at TEXT DEFAULT (datetime('now'))
+        )
+      `);
+      await db
+        .prepare(`INSERT INTO admin_audit_log (action, details, ip_address) VALUES (?, ?, ?)`)
+        .bind(action, details || null, ip_address || null)
+        .run();
+    } else {
+      console.error('Failed to log admin action:', err);
+    }
+  }
+}
