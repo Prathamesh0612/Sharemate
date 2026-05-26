@@ -40,4 +40,6 @@ pnpm-debug.log*
 build/
 
 # ── Archive (old code — keep locally, don't push) ───────────────────────────
-_archive/
+_archive/SHAREMATE_SECRETS.txt
+_archive/old-flask-backend/
+_archive/old-html-frontend/
