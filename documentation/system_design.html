@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ShareMate — System Design & Architecture Specification</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #3b5af2;
+            --primary-light: #60a5fa;
+            --dark: #0f172a;
+            --text-main: #334155;
+            --text-dark: #0f172a;
+            --bg-light: #f8fafc;
+            --border: #e2e8f0;
+            --code-bg: #1e293b;
+            --code-text: #f8fafc;
+        }
+
+        @media print {
+            body {
+                background: white;
+                color: black;
+                font-size: 11pt;
+            }
+            .page-break {
+                page-break-before: always;
+            }
+            .no-print {
+                display: none;
+            }
+            a {
+                text-decoration: none;
+                color: black;
+            }
+            pre, code {
+                border: 1px solid #ccc;
+                page-break-inside: avoid;
+            }
+            table {
+                page-break-inside: avoid;
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: var(--text-main);
+            background-color: var(--bg-light);
+            line-height: 1.6;
+            padding: 40px 20px;
+        }
+
+        .container {
+            max-width: 850px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 50px 60px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid var(--border);
+        }
+
+        /* Cover & Typography */
+        h1, h2, h3, h4 {
+            color: var(--text-dark);
+            font-weight: 700;
+            margin-top: 1.8em;
+            margin-bottom: 0.6em;
+            letter-spacing: -0.02em;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            line-height: 1.2;
+            border-bottom: 2px solid var(--primary);
+            padding-bottom: 15px;
+            margin-top: 0;
+            color: var(--primary);
+            font-weight: 800;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 8px;
+            margin-top: 2em;
+        }
+
+        h3 {
+            font-size: 1.2rem;
+            color: var(--primary);
+        }
+
+        h4 {
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        p {
+            margin-bottom: 1.2em;
+            text-align: justify;
+        }
+
+        ul, ol {
+            margin-bottom: 1.2em;
+            padding-left: 24px;
+        }
+
+        li {
+            margin-bottom: 0.4em;
+        }
+
+        strong {
+            color: var(--text-dark);
+            font-weight: 600;
+        }
+
+        /* Code Blocks */
+        pre {
+            background-color: var(--code-bg);
+            color: var(--code-text);
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.9rem;
+            margin-bottom: 1.5em;
+            border: 1px solid #1e293b;
+        }
+
+        code {
+            font-family: 'Fira Code', monospace;
+            background-color: #f1f5f9;
+            color: #ef4444;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.85em;
+        }
+
+        pre code {
+            background-color: transparent;
+            color: inherit;
+            padding: 0;
+            font-size: inherit;
+        }
+
+        /* Tables */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1.5em;
+            font-size: 0.95rem;
+        }
+
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            background-color: #f8fafc;
+            color: var(--text-dark);
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background-color: #fcfdfe;
+        }
+
+        /* Callout Box */
+        .callout {
+            background: #eff6ff;
+            border-left: 4px solid var(--primary);
+            padding: 20px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 1.5em;
+        }
+
+        .callout p:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Footer Info */
+        .footer-note {
+            margin-top: 50px;
+            padding-top: 20px;
+            border-top: 1px solid var(--border);
+            font-size: 0.8rem;
+            color: #94a3b8;
+            text-align: center;
+        }
+
+        /* Export Bar (Interactive Helper) */
+        .export-bar {
+            max-width: 850px;
+            margin: 0 auto 20px auto;
+            background: #1e293b;
+            color: white;
+            padding: 15px 25px;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+
+        .export-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .export-btn:hover {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="export-bar no-print">
+        <span>💡 <strong>Export Tip:</strong> Press <kbd>Ctrl + P</kbd> and choose <strong>"Save as PDF"</strong> to download this as a professional PDF, or drag this file into <strong>Microsoft Word</strong> to save as a <code>.docx</code> file.</span>
+        <button class="export-btn" onclick="window.print()">Print / PDF</button>
+    </div>
+
+    <div class="container">
+        <h1>ShareMate System Design & Architecture Specification</h1>
+        
+        <p>ShareMate is a secure, high-performance, and privacy-first file and text sharing platform. It is engineered with a <strong>zero-knowledge architecture</strong>, ensuring that files and text snippets are encrypted client-side in the browser before upload, and decrypted only by recipients who possess the decryption key. The decryption key is embedded in the URL hash fragment (<code>#key=...</code>) and is <strong>never</strong> transmitted to or stored on any server.</p>
+
+        <p>This document details the system design, core components, security models, data flows, and deployment blueprints of the ShareMate system.</p>
+
+        <h2>1. Executive Summary & System Overview</h2>
+        
+        <p>ShareMate is designed to address the limitations of traditional file-sharing services, such as server-side storage risks, file size limits, bandwidth costs, and lack of DRM controls. It offers two distinct mechanisms for file transfers:</p>
+
+        <ol>
+            <li><strong>Persistent Cloud Storage (Workers + D1 + R2)</strong>:
+                <ul>
+                    <li>Files are encrypted in the browser using AES-256-GCM.</li>
+                    <li>Encrypted payloads are uploaded <strong>directly</strong> to Cloudflare R2 storage buckets using AWS Signature V4 presigned URLs.</li>
+                    <li>Metadata is stored in a Cloudflare D1 SQL database.</li>
+                    <li>Access is restricted via randomized PINs, QR codes, or double-provider Email OTPs (Brevo & Resend).</li>
+                    <li>DRM protections restrict access to view-only mode, overlay dynamic watermarks, and deter screenshots.</li>
+                </ul>
+            </li>
+            <li><strong>Instant Live Peer-to-Peer Sharing (WebRTC + PeerJS)</strong>:
+                <ul>
+                    <li>Facilitates real-time, browser-to-browser transfers without any intermediate server storage.</li>
+                    <li>A host creates a room secured by a 6-digit WebRTC session PIN.</li>
+                    <li>Clients connect via WebRTC data channels brokered by the public PeerJS signaling server.</li>
+                    <li>Files are dynamically chunked (16 KB) and reassembled in browser memory.</li>
+                </ul>
+            </li>
+        </ol>
+
+        <div class="callout">
+            <p><strong>Core Technology Stack Summary:</strong></p>
+            <ul>
+                <li><strong>Frontend:</strong> React 19, Vite, Framer Motion, Tailwind CSS v4, Lucide React, JSZip, PeerJS Client.</li>
+                <li><strong>Backend:</strong> Cloudflare Workers (JavaScript, ES Modules).</li>
+                <li><strong>Database:</strong> Cloudflare D1 (Serverless SQLite).</li>
+                <li><strong>Object Storage:</strong> Cloudflare R2 (S3-compatible, multi-account cluster).</li>
+                <li><strong>Email Delivery:</strong> Brevo API (Primary SMTP) & Resend API (Fallback).</li>
+                <li><strong>Bot Protection:</strong> Cloudflare Turnstile Siteverify.</li>
+            </ul>
+        </div>
+
+        <div class="page-break"></div>
+
+        <h2>2. Core Component Specifications</h2>
+
+        <h3>2.1. Frontend Client Application</h3>
+        <p>The frontend is a modern React application compiled using Vite. It maintains zero state on the server regarding file encryption keys.</p>
+        <ul>
+            <li><strong>Client-Side Encryption (<code>cf-api.js</code>):</strong> Uses the browser's native <code>window.crypto.subtle</code> API. It derives a 256-bit AES key from a cryptographically secure random password using PBKDF2 with 100,000 iterations and a random salt. Files are encrypted using AES-256-GCM, producing encrypted bytes, an Initialization Vector (IV), and a Salt.</li>
+            <li><strong>ZIP Packaging:</strong> If multiple files are selected, the client packages them into a single <code>.zip</code> file using <code>jszip</code> in memory before encrypting, preserving folder structure and reducing the transfer to a single atomic upload.</li>
+            <li><strong>Direct-to-Storage Uploads:</strong> Uploads are performed via <code>XMLHttpRequest</code> directly to R2 using presigned URLs. This avoids server bottlenecks, timeout limits, and memory constraints on the Worker.</li>
+        </ul>
+
+        <h3>2.2. Cloudflare Worker (Backend Control Plane)</h3>
+        <p>The backend is a serverless Cloudflare Worker acting as a distributed control plane. It processes API requests, manages database state, implements rate limiting, handles email notification fallback, and generates S3-compatible signatures.</p>
+        <ul>
+            <li><strong>S3 Signature V4 Signer (<code>storage.js</code>):</strong> Implements AWS Signature Version 4 signing manually using the Worker's SubtleCrypto API. This signs HTTP verbs (<code>PUT</code>, <code>GET</code>, <code>DELETE</code>, <code>HEAD</code>) for target R2 storage objects, enabling secure, time-limited direct client access without loading AWS SDK npm packages.</li>
+            <li><strong>Health & Cron Cleanup:</strong> An hourly cron job triggers a cleanup process to query expired files in D1, delete their physical counterparts from the respective R2 buckets, and set <code>is_deleted = 1</code> in the database.</li>
+        </ul>
+
+        <h3>2.3. Cloudflare D1 Database</h3>
+        <p>D1 stores relational metadata. It keeps trace of active storage nodes, rate limits, audit logs, and file records.</p>
+        <ul>
+            <li><strong>Query Optimization:</strong> Highly optimized queries utilizing SQLite indexes for fast PIN lookups, delete tokens, and rate limit bucket matches.</li>
+            <li><strong>DDoS & Write Protection:</strong> Expired-file lookups are cached in an in-memory <code>Set</code> within the Worker isolate to prevent database read spikes on dead links.</li>
+        </ul>
+
+        <h3>2.4. Cloudflare R2 Storage Node Pool</h3>
+        <p>ShareMate uses a multi-account distributed storage strategy. Rather than relying on a single bucket, the system balances load across multiple S3-compatible Cloudflare R2 buckets, which may reside on different Cloudflare accounts.</p>
+        <ul>
+            <li><strong>Soft Capacity Limits:</strong> The control plane enforces a soft storage limit (e.g., 7.0 GB out of 9.5 GB) and daily bandwidth limit (e.g., 2.5 GB) per node.</li>
+            <li><strong>Node Router:</strong> When an upload is requested, the D1 database is queried for active storage nodes. The node with the largest remaining storage capacity that hasn't exceeded its daily bandwidth cap is selected.</li>
+        </ul>
+
+        <div class="page-break"></div>
+
+        <h2>3. Key Workflows & Protocols</h2>
+
+        <h3>3.1. Zero-Knowledge File Upload Flow</h3>
+        <ol>
+            <li>Uploader selects file and custom expiry/download parameters.</li>
+            <li>Client browser generates a 24-character decryption password, 16-byte Salt, and 12-byte IV.</li>
+            <li>Client browser derives AES-256-GCM key using PBKDF2.</li>
+            <li>Client browser encrypts the file bytes using the Derived AES Key in memory.</li>
+            <li>Client browser requests an upload slot from the CF Worker: <code>POST /api/request-upload</code>.</li>
+            <li>CF Worker queries D1 for the best active storage node, reserves space, registers the file metadata (PIN, ID, IV, salt), and signs a PUT URL.</li>
+            <li>Worker returns the PUT presigned URL, PIN, and delete/confirm tokens to the browser.</li>
+            <li>Client browser uploads encrypted bytes directly to the R2 Storage Node bucket via the presigned PUT URL.</li>
+            <li>Upon completion, the client browser confirms the upload with the Worker: <code>POST /api/confirm-upload</code>.</li>
+            <li>Worker verifies the size of the uploaded object by sending a lightweight HEAD request to R2.</li>
+            <li>Worker updates the storage node usage in D1 and flags the file as confirmed. If email mode was chosen, the Worker triggers Brevo or Resend to send OTP and download link.</li>
+        </ol>
+
+        <h3>3.2. File Download & Decryption Flow</h3>
+        <ol>
+            <li>Recipient opens the share URL containing the decryption password in the hash fragment (e.g., <code>#key=XYZ</code>).</li>
+            <li>Client browser extracts the decryption key from <code>window.location.hash</code>.</li>
+            <li>Client browser requests file details from Worker using the PIN: <code>GET /api/resolve-pin/:pin</code>.</li>
+            <li>Worker updates download metrics, generates an S3 Signature V4 GET URL for the file in R2, and returns it to the client along with the IV, salt, and DRM settings.</li>
+            <li>Client browser downloads the encrypted bytes from the R2 bucket via the presigned GET URL.</li>
+            <li>Client browser derives the AES decryption key from the password (from hash) and Salt (from server).</li>
+            <li>Client browser decrypts the bytes using AES-256-GCM and the IV.</li>
+            <li>The browser triggers a file download save dialog or opens the file in the custom DRM inline viewer.</li>
+        </ol>
+
+        <div class="page-break"></div>
+
+        <h2>4. Security Architecture & DRM Controls</h2>
+
+        <h3>4.1. Zero-Knowledge Encryption Model</h3>
+        <p>The cryptographic foundation of ShareMate relies on standard client-side Web Crypto algorithms:</p>
+        <ul>
+            <li><strong>Derivation Function:</strong> PBKDF2-HMAC-SHA256 (100,000 iterations).</li>
+            <li><strong>Symmetric Cipher:</strong> AES-GCM-256.</li>
+            <li><strong>Key Location:</strong> The key is stored in the URL hash fragment (e.g. <code>...#key=xyz</code>). The hash fragment is handled strictly in-browser and is never sent to the server. Even under full server intrusion, files remain encrypted and unreadable without the link.</li>
+        </ul>
+
+        <h3>4.2. Digital Rights Management (DRM) & Anti-Screenshot Measures</h3>
+        <p>When files are opened in view-only mode, the client application locks down the browser environment:</p>
+        <ol>
+            <li><strong>Window Focus Blur Protection:</strong> If the tab loses focus, the DRM viewer blurs the content (60px blur filter) using CSS classes triggered by window focus/blur event listeners.</li>
+            <li><strong>Input and Keyboard Blocking:</strong> Right-click context menus are disabled. Keyboard shortcuts for printing, saving, and copying (<code>Ctrl+P</code>, <code>Ctrl+S</code>, <code>Ctrl+C</code>, <code>Ctrl+A</code>) are intercepted and canceled. Pressing <code>PrintScreen</code> alerts the user and blocks capture.</li>
+            <li><strong>Dynamic Watermarking:</strong> A repeating diagonal watermark containing the recipient's email address or a "Confidential" string is overlaid across the viewport, preventing clean photo-snaps.</li>
+        </ol>
+
+        <h3>4.3. Abuse Mitigation, Rate Limiting & Bot Protection</h3>
+        <ul>
+            <li><strong>IP Hashing:</strong> Client IP addresses are salted and hashed (using a secret <code>RATE_LIMIT_SALT</code>) before recording requests, protecting user privacy.</li>
+            <li><strong>Dual Rate Limiting:</strong>
+                <ul>
+                    <li>Uploads: Max 2 uploads per hour, 5 per day.</li>
+                    <li>Emails: Max 1 email upload per hour, 3 per day.</li>
+                    <li>PIN Resolutions: Max 100 per hour.</li>
+                    <li>OTP Validations: Max 10 per hour.</li>
+                </ul>
+            </li>
+            <li><strong>OTP brute force lock:</strong> Max 5 failed attempts per 15 minutes, resulting in IP lock.</li>
+            <li><strong>Cloudflare Turnstile Captcha:</strong> siteverify is strictly required for emails, uploads > 250 MB, and OTP resends.</li>
+        </ul>
+
+        <div class="page-break"></div>
+
+        <h2>5. Database Schema Design (D1 SQL)</h2>
+
+        <h3>5.1. Table: <code>storage_nodes</code></h3>
+        <p>Tracks R2 node accounts and storage limits:</p>
+        <pre><code>CREATE TABLE storage_nodes (
+  id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+  node_id              TEXT UNIQUE NOT NULL,
+  account_id           TEXT NOT NULL,
+  access_key_id        TEXT NOT NULL,
+  secret_access_key    TEXT NOT NULL,
+  bucket_name          TEXT NOT NULL,
+  bytes_used           INTEGER DEFAULT 0,
+  bytes_limit          INTEGER DEFAULT 9500000000,
+  is_active            INTEGER DEFAULT 1,
+  daily_uploaded_bytes INTEGER DEFAULT 0,
+  last_upload_date     TEXT DEFAULT '',
+  created_at           TEXT DEFAULT (datetime('now'))
+);</code></pre>
+
+        <h3>5.2. Table: <code>files</code></h3>
+        <p>Stores metadata for uploads (R2 object locations or encrypted text):</p>
+        <pre><code>CREATE TABLE files (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  file_id            TEXT UNIQUE NOT NULL,
+  pin                TEXT UNIQUE NOT NULL,
+  delete_token       TEXT UNIQUE NOT NULL,
+  node_id            TEXT,
+  file_key           TEXT,
+  upload_type        TEXT NOT NULL DEFAULT 'file',
+  text_content       TEXT,
+  original_filename  TEXT NOT NULL DEFAULT 'file',
+  file_size          INTEGER DEFAULT 0,
+  content_type       TEXT DEFAULT 'application/octet-stream',
+  iv                 TEXT NOT NULL,
+  salt               TEXT NOT NULL,
+  confirm_token      TEXT,
+  confirmed_at       TEXT,
+  expires_at         TEXT NOT NULL,
+  max_downloads      INTEGER DEFAULT 3,
+  download_count     INTEGER DEFAULT 0,
+  view_option        TEXT DEFAULT 'download',
+  block_screenshots  INTEGER DEFAULT 0,
+  watermark          INTEGER DEFAULT 0,
+  delivery_mode      TEXT DEFAULT 'pin',
+  recipient_emails   TEXT,
+  otp_hash           TEXT,
+  otp_length         INTEGER DEFAULT 6,
+  otp_type           TEXT DEFAULT 'numeric',
+  otp_resend_count   INTEGER DEFAULT 0,
+  last_resend_at     TEXT,
+  is_deleted         INTEGER DEFAULT 0,
+  created_at         TEXT DEFAULT (datetime('now')),
+  FOREIGN KEY (node_id) REFERENCES storage_nodes(node_id)
+);</code></pre>
+
+        <div class="page-break"></div>
+
+        <h2>6. WebRTC Live P2P Channel Specifications</h2>
+        
+        <p>For real-time file sharing without storage limits, ShareMate implements an instant Peer-to-Peer tunnel.</p>
+        <ul>
+            <li><strong>Signaling:</strong> Uses public PeerJS cloud servers (<code>0.peerjs.com</code>) to coordinate connection handshakes.</li>
+            <li><strong>Room Creation:</strong> Host opens connection using a generated 6-digit numeric PIN as the PeerJS ID.</li>
+            <li><strong>Room Joining:</strong> Participant enters PIN and connects directly to the host's WebRTC data channel.</li>
+            <li><strong>Data Chunking:</strong> Files are sliced into 16 KB chunks (<code>MAX_CHUNK = 16384</code> bytes) to safely fit WebRTC channel buffers.</li>
+            <li><strong>Flow Control:</strong> Chunks are read and sent sequentially with a 15ms throttle delay.</li>
+            <li><strong>Reassembly:</strong> Chunks are stored in memory and compiled into a single download Blob once byte counts match metadata.</li>
+        </ul>
+
+        <h2>7. Deployment & Operations Guide</h2>
+
+        <h3>7.1. Backend Cloudflare Worker</h3>
+        <pre><code># 1. Install dependencies
+cd backend
+npm install
+
+# 2. Login to wrangler
+npx wrangler login
+
+# 3. Create database
+npx wrangler d1 create sharemate-db
+
+# 4. Initialize SQLite Schema
+npm run db:init
+
+# 5. Set secrets
+npx wrangler secret put OTP_SECRET
+npx wrangler secret put RATE_LIMIT_SALT
+npx wrangler secret put BREVO_API_KEY
+npx wrangler secret put RESEND_API_KEY
+
+# 6. Deploy
+npm run deploy</code></pre>
+
+        <h3>7.2. Frontend Vercel App</h3>
+        <p>Build configurations for Vercel deployment:</p>
+        <table>
+            <thead>
+                <tr>
+                    <th>Setting</th>
+                    <th>Value</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Framework Preset</td>
+                    <td>Vite</td>
+                </tr>
+                <tr>
+                    <td>Build Command</td>
+                    <td><code>npm run build</code></td>
+                </tr>
+                <tr>
+                    <td>Output Directory</td>
+                    <td><code>dist</code></td>
+                </tr>
+                <tr>
+                    <td>Environment Var</td>
+                    <td><code>VITE_CF_WORKER_URL</code></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="footer-note">
+            ShareMate System Specification Document. Generated dynamically.
+        </div>
+    </div>
+
+</body>
+</html>

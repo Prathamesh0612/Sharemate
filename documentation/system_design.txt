@@ -1,0 +1,242 @@
+SHAREMATE SYSTEM DESIGN & ARCHITECTURE SPECIFICATION
+===================================================
+
+ShareMate is a secure, high-performance, and privacy-first file and text sharing platform. It is engineered with a zero-knowledge architecture, ensuring that files and text snippets are encrypted client-side in the browser before upload, and decrypted only by recipients who possess the decryption key. The decryption key is embedded in the URL hash fragment (#key=...) and is never transmitted to or stored on any server.
+
+This document details the system design, core components, security models, data flows, and deployment blueprints of the ShareMate system.
+
+
+1. EXECUTIVE SUMMARY & SYSTEM OVERVIEW
+======================================
+
+ShareMate is designed to address the limitations of traditional file-sharing services, such as server-side storage risks, file size limits, bandwidth costs, and lack of DRM controls. It offers two distinct mechanisms for file transfers:
+
+1. Persistent Cloud Storage (Workers + D1 + R2):
+   - Files are encrypted in the browser using AES-256-GCM.
+   - Encrypted payloads are uploaded directly to Cloudflare R2 storage buckets using AWS Signature V4 presigned URLs.
+   - Metadata is stored in a Cloudflare D1 SQL database.
+   - Access is restricted via randomized PINs, QR codes, or double-provider Email OTPs (Brevo & Resend).
+   - DRM protections restrict access to view-only mode, overlay dynamic watermarks, and deter screenshots.
+
+2. Instant Live Peer-to-Peer Sharing (WebRTC + PeerJS):
+   - Facilitates real-time, browser-to-browser transfers without any intermediate server storage.
+   - A host creates a room secured by a 6-digit WebRTC session PIN.
+   - Clients connect via WebRTC data channels brokered by the public PeerJS signaling server.
+   - Files are dynamically chunked (16 KB) and reassembled in browser memory.
+
+Key Technology Stack:
+- Frontend: React 19, Vite, Framer Motion, Tailwind CSS v4, Lucide React, JSZip, PeerJS Client.
+- Backend: Cloudflare Workers (JavaScript, ES Modules).
+- Database: Cloudflare D1 (Serverless SQLite).
+- Object Storage: Cloudflare R2 (S3-compatible, multi-account cluster).
+- Email Delivery: Brevo API (Primary SMTP) & Resend API (Fallback).
+- Bot Protection: Cloudflare Turnstile.
+
+
+2. SYSTEM ARCHITECTURE & COMPONENT FLOW
+=======================================
+
+Client Browser (Uploader / Recipient)
+  - UI (React Frontend App)
+  - Cryptography (Web Crypto API: AES-256-GCM)
+  - WebRTC (PeerJS Client Engine)
+        |
+        +--- [1. Request Upload Slot / OTP Validation] ---> Cloudflare Worker Backend
+        |                                                           |
+        |                                                   [2. Relational Query]
+        |                                                           v
+        |                                                   Cloudflare D1 Database
+        |
+        +--- [3. Direct Upload / Download (Encrypted Bytes)] ---> Cloudflare R2 Nodes (Account Cluster)
+        |
+        +--- [4. Signaling & P2P WebRTC Channel] ---> PeerJS Signaling & Direct Peer Browser
+        |
+        +--- [5. Verification of Captchas] ---> Cloudflare Turnstile Verification API
+        |
+        +--- [6. SMTP Notification Emails] ---> Brevo API / Resend API fallback
+
+
+3. CORE COMPONENT SPECIFICATIONS
+================================
+
+3.1. Frontend Client Application
+The frontend is a modern React application compiled using Vite. It maintains zero state on the server regarding file encryption keys.
+- Client-Side Encryption (cf-api.js): Uses the browser's native window.crypto.subtle API. It derives a 256-bit AES key from a cryptographically secure random password using PBKDF2 with 100,000 iterations and a random salt. Files are encrypted using AES-256-GCM, producing encrypted bytes, an Initialization Vector (IV), and a Salt.
+- ZIP Packaging: If multiple files are selected, the client packages them into a single .zip file using jszip in memory before encrypting, preserving folder structure and reducing the transfer to a single atomic upload.
+- Direct-to-Storage Uploads: Uploads are performed via XMLHttpRequest directly to R2 using presigned URLs. This avoids server bottlenecks, timeout limits, and memory constraints on the Worker.
+
+3.2. Cloudflare Worker (Backend Server)
+The backend is a serverless Cloudflare Worker acting as a distributed control plane. It processes API requests, manages database state, implements rate limiting, handles email notification fallback, and generates S3-compatible signatures.
+- S3 Signature V4 Signer (storage.js): Implements AWS Signature Version 4 signing manually using the Worker's SubtleCrypto API. This signs HTTP verbs (PUT, GET, DELETE, HEAD) for target R2 storage objects, enabling secure, time-limited direct client access without loading AWS SDK npm packages.
+- Health & Cron Cleanup: An hourly cron job triggers a cleanup process to query expired files in D1, delete their physical counterparts from the respective R2 buckets, and set is_deleted = 1 in the database.
+
+3.3. Cloudflare D1 Database
+D1 stores relational metadata. It keeps trace of active storage nodes, rate limits, audit logs, and file records.
+- Query Optimization: Highly optimized queries utilizing SQLite indexes for fast PIN lookups, delete tokens, and rate limit bucket matches.
+- DDoS & Write Protection: Expired-file lookups are cached in an in-memory Set within the Worker isolate to prevent expensive database read spikes on dead links.
+
+3.4. Cloudflare R2 Storage Node Pool
+ShareMate uses a multi-account distributed storage strategy. Rather than relying on a single bucket, the system balances load across multiple S3-compatible Cloudflare R2 buckets, which may reside on different Cloudflare accounts.
+- Soft Capacity Limits: The control plane enforces a soft storage limit (e.g., 7.0 GB out of 9.5 GB) and daily bandwidth limit (e.g., 2.5 GB) per node.
+- Node Router: When an upload is requested, the D1 database is queried for active storage nodes. The node with the largest remaining storage capacity that hasn't exceeded its daily bandwidth cap is selected.
+
+
+4. KEY FUNCTIONAL WORKFLOWS
+===========================
+
+4.1. Zero-Knowledge File Upload Flow:
+1. Uploader selects file and custom expiry/download parameters.
+2. Client browser generates a 24-character decryption password, 16-byte Salt, and 12-byte IV.
+3. Client browser derives AES-256-GCM key using PBKDF2.
+4. Client browser encrypts the file bytes using the Derived AES Key in memory.
+5. Client browser requests an upload slot from the CF Worker: POST /api/request-upload.
+6. CF Worker queries D1 for the best active storage node, reserves space, registers the file metadata (PIN, ID, IV, salt), and signs a PUT URL.
+7. Worker returns the PUT presigned URL, PIN, and delete/confirm tokens to the browser.
+8. Client browser uploads encrypted bytes directly to the R2 Storage Node bucket via the presigned PUT URL.
+9. Upon completion, the client browser confirms the upload with the Worker: POST /api/confirm-upload.
+10. Worker verifies the size of the uploaded object by sending a lightweight HEAD request to R2.
+11. Worker updates the storage node usage in D1 and flags the file as confirmed. If email mode was chosen, the Worker triggers Brevo or Resend to send OTP and download link.
+
+4.2. File Download & Decryption Flow:
+1. Recipient opens the share URL containing the decryption password in the hash fragment (e.g., #key=XYZ).
+2. Client browser extracts the decryption key from window.location.hash.
+3. Client browser requests file details from Worker using the PIN: GET /api/resolve-pin/:pin.
+4. Worker updates download metrics, generates an S3 Signature V4 GET URL for the file in R2, and returns it to the client along with the IV, salt, and DRM settings.
+5. Client browser downloads the encrypted bytes from the R2 bucket via the presigned GET URL.
+6. Client browser derives the AES decryption key from the password (from hash) and Salt (from server).
+7. Client browser decrypts the bytes using AES-256-GCM and the IV.
+8. The browser triggers a file download save dialog or opens the file in the custom DRM inline viewer.
+
+
+5. SECURITY SPECIFICATION & DRM CONTROLS
+========================================
+
+5.1. Zero-Knowledge Encryption Model
+The cryptographic foundation of ShareMate relies on standard client-side Web Crypto algorithms:
+- Derivation Function: PBKDF2-HMAC-SHA256 (100,000 iterations).
+- Symmetric Cipher: AES-GCM-256.
+- Key Location: The key is stored in the URL hash fragment (e.g. ...#key=xyz). The hash fragment is handled strictly in-browser and is never sent to the server. Even under full server intrusion, files remain encrypted and unreadable without the link.
+
+5.2. Digital Rights Management (DRM) & Anti-Screenshot Measures
+When files are opened in view-only mode, the client application locks down the browser environment:
+1. Window Focus Blur Protection: If the tab loses focus, the DRM viewer blurs the content (60px blur filter) using CSS classes triggered by window focus/blur event listeners.
+2. Input and Keyboard Blocking: Right-click context menus are disabled. Keyboard shortcuts for printing, saving, and copying (Ctrl+P, Ctrl+S, Ctrl+C, Ctrl+A) are intercepted and canceled. Pressing PrintScreen alerts the user and blocks capture.
+3. Dynamic Watermarking: A repeating diagonal watermark containing the recipient's email address or a "Confidential" string is overlaid across the viewport, preventing clean photo-snaps.
+
+5.3. Abuse Mitigation, Rate Limiting & Bot Protection
+- IP Hashing: Client IP addresses are salted and hashed (using a secret RATE_LIMIT_SALT) before recording requests, protecting user privacy.
+- Dual Rate Limiting:
+  * Uploads: Max 2 uploads per hour, 5 per day.
+  * Emails: Max 1 email upload per hour, 3 per day.
+  * PIN Resolutions: Max 100 per hour.
+  * OTP Validations: Max 10 per hour.
+- OTP brute force lock: Max 5 failed attempts per 15 minutes, resulting in IP lock.
+- Cloudflare Turnstile Captcha: siteverify is strictly required for emails, uploads > 250 MB, and OTP resends.
+
+
+6. DATABASE SCHEMA DESIGN (D1 SQL)
+==================================
+
+6.1. storage_nodes
+Tracks R2 node accounts and storage limits:
+- id: INTEGER PRIMARY KEY AUTOINCREMENT
+- node_id: TEXT UNIQUE NOT NULL
+- account_id: TEXT NOT NULL
+- access_key_id: TEXT NOT NULL
+- secret_access_key: TEXT NOT NULL
+- bucket_name: TEXT NOT NULL
+- bytes_used: INTEGER DEFAULT 0
+- bytes_limit: INTEGER DEFAULT 9.5 GB
+- is_active: INTEGER DEFAULT 1
+- daily_uploaded_bytes: INTEGER DEFAULT 0
+- last_upload_date: TEXT DEFAULT ''
+- created_at: TEXT DEFAULT (datetime('now'))
+
+6.2. files
+Stores metadata for uploads (R2 object locations or encrypted text):
+- id: INTEGER PRIMARY KEY AUTOINCREMENT
+- file_id: TEXT UNIQUE NOT NULL (UUID v4)
+- pin: TEXT UNIQUE NOT NULL (8-digit random PIN)
+- delete_token: TEXT UNIQUE NOT NULL
+- node_id: TEXT (FOREIGN KEY)
+- file_key: TEXT (Path in bucket)
+- upload_type: TEXT NOT NULL DEFAULT 'file'
+- text_content: TEXT (Encrypted base64)
+- original_filename: TEXT NOT NULL DEFAULT 'file'
+- file_size: INTEGER DEFAULT 0
+- content_type: TEXT DEFAULT 'application/octet-stream'
+- iv: TEXT NOT NULL (Base64 IV)
+- salt: TEXT NOT NULL (Base64 Salt)
+- confirm_token: TEXT
+- confirmed_at: TEXT
+- expires_at: TEXT NOT NULL
+- max_downloads: INTEGER DEFAULT 3
+- download_count: INTEGER DEFAULT 0
+- view_option: TEXT DEFAULT 'download' ('download' or 'open')
+- block_screenshots: INTEGER DEFAULT 0
+- watermark: INTEGER DEFAULT 0
+- delivery_mode: TEXT DEFAULT 'pin'
+- recipient_emails: TEXT (JSON Array)
+- otp_hash: TEXT (HMAC OTP)
+- otp_length: INTEGER DEFAULT 6
+- otp_type: TEXT DEFAULT 'numeric'
+- otp_resend_count: INTEGER DEFAULT 0
+- last_resend_at: TEXT
+- is_deleted: INTEGER DEFAULT 0
+- created_at: TEXT DEFAULT (datetime('now'))
+
+6.3. rate_limits
+Tracks request counts:
+- id: INTEGER PRIMARY KEY AUTOINCREMENT
+- ip_hash: TEXT NOT NULL
+- action: TEXT NOT NULL
+- hour_bucket: TEXT NOT NULL (e.g. YYYY-MM-DDTHH)
+- count: INTEGER DEFAULT 1
+
+6.4. otp_attempts
+Tracks failed OTP attempts:
+- id: INTEGER PRIMARY KEY AUTOINCREMENT
+- pin: TEXT NOT NULL
+- ip_hash: TEXT NOT NULL
+- attempts: INTEGER DEFAULT 1
+- window_start: TEXT DEFAULT (datetime('now'))
+
+
+7. WEBRTC LIVE P2P CHANNEL SPECIFICATIONS
+=========================================
+
+For real-time file sharing without storage limits, ShareMate implements an instant Peer-to-Peer tunnel.
+- Signaling: Uses public PeerJS cloud servers (0.peerjs.com) to coordinate connection handshakes.
+- Room Creation: Host opens connection using a generated 6-digit numeric PIN as the PeerJS ID.
+- Room Joining: Participant enters PIN and connects directly to the host's WebRTC data channel.
+- Data Chunking: Files are sliced into 16 KB chunks (MAX_CHUNK = 16384 bytes) to safely fit WebRTC channel buffers.
+- Flow Control: Chunks are read and sent sequentially with a 15ms throttle delay.
+- Reassembly: Chunks are stored in memory and compiled into a single download Blob once byte counts match metadata.
+
+
+8. DEPLOYMENT & OPERATIONS GUIDE
+================================
+
+8.1. Backend Cloudflare Worker:
+1. Install dependencies:
+   $ cd backend
+   $ npm install
+2. Login to Cloudflare:
+   $ npx wrangler login
+3. Create D1 Database:
+   $ npx wrangler d1 create sharemate-db
+   (Copy database_id into backend/wrangler.toml)
+4. Initialize SQLite Schema:
+   $ npm run db:init
+5. Set Worker secrets:
+   $ npx wrangler secret put OTP_SECRET
+   $ npx wrangler secret put RATE_LIMIT_SALT
+   $ npx wrangler secret put BREVO_API_KEY
+   $ npx wrangler secret put RESEND_API_KEY
+6. Deploy:
+   $ npm run deploy
+
+8.2. Frontend Vercel App:
+1. Configure Vite framework preset.
+2. Set Build Command: "npm run build" and Output Directory: "dist".
+3. Set VITE_CF_WORKER_URL environment variable to the address of the deployed Cloudflare Worker.
