@@ -21,7 +21,7 @@ import {
   checkAndIncrementRateLimit, checkAndIncrementDailyRateLimit,
   checkOtpAttempts, incrementOtpAttempts, clearOtpAttempts,
   logAdminAction, getDailyStats, incrementUploadStats, incrementEmailStats,
-  recordWrongPinAttempt, checkWrongPinBanned,
+  recordWrongPinAttempt, checkWrongPinBanned, getIpRule,
 } from './db.js';
 import { getPresignedUploadUrl, getPresignedDownloadUrl, getPresignedDeleteUrl, getR2ObjectMetadata } from './storage.js';
 import {
@@ -58,6 +58,21 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // ── IP Firewall Block List Check (Excluding Admin routes & OPTIONS) ──
+    const isAdminPath = path === '/admin' || path.startsWith('/admin/') || path.startsWith('/api/admin/');
+    if (!isAdminPath && request.method !== 'OPTIONS') {
+      try {
+        const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+        const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
+        const rule = await getIpRule(env.DB, ipHash);
+        if (rule && rule.rule_type === 'blacklist') {
+          return withCors(jsonError('Your IP address is blocked by the administrator.', 403), request, env);
+        }
+      } catch (err) {
+        console.error('Firewall rule error:', err);
+      }
+    }
 
     try {
       if (path === '/api/limits'          && request.method === 'GET')  return withCors(await handleGetLimits(request, env), request, env);

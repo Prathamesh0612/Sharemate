@@ -118,3 +118,15 @@ CREATE INDEX IF NOT EXISTS idx_nodes_active       ON storage_nodes(is_active);
 CREATE INDEX IF NOT EXISTS idx_rate_limits_lookup ON rate_limits(ip_hash, action, hour_bucket);
 CREATE INDEX IF NOT EXISTS idx_otp_attempts       ON otp_attempts(pin, ip_hash);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_log    ON admin_audit_log(created_at);
+
+-- IP Firewall Rules (Blacklist/Whitelist)
+CREATE TABLE IF NOT EXISTS ip_rules (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_address   TEXT UNIQUE NOT NULL,
+  ip_hash      TEXT UNIQUE NOT NULL,
+  rule_type    TEXT NOT NULL CHECK(rule_type IN ('blacklist', 'whitelist')),
+  reason       TEXT,
+  created_at   TEXT DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_ip_rules_hash ON ip_rules(ip_hash);

@@ -9,8 +9,8 @@
  * Just open this URL and fill in the form!
  */
 
-import { getAllNodes, getFileStats, addNode, logAdminAction } from './db.js';
-import { formatBytes } from './crypto-utils.js';
+import { getAllNodes, getFileStats, addNode, logAdminAction, addIpRule, deleteIpRule, getAllIpRules } from './db.js';
+import { formatBytes, hashIp } from './crypto-utils.js';
 
 /**
  * Handles admin panel requests.
@@ -70,6 +70,16 @@ export async function handleAdmin(request, env) {
     return await handleAddNode(request, env, secret);
   }
 
+  // POST /api/admin/ip-rules — Whitelist/Blacklist an IP address
+  if (request.method === 'POST' && (path === '/api/admin/ip-rules' || path === '/admin/ip-rules' || path === '/admin/ip-rules/')) {
+    return await handleAddIpRule(request, env, secret);
+  }
+
+  // POST /api/admin/delete-ip-rule — Delete an IP firewall rule
+  if (request.method === 'POST' && (path === '/api/admin/delete-ip-rule' || path === '/admin/delete-ip-rule' || path === '/admin/delete-ip-rule/')) {
+    return await handleDeleteIpRule(request, env, secret);
+  }
+
   return new Response(JSON.stringify({ error: 'Admin route not found.' }), {
     status: 404,
     headers: { 'Content-Type': 'application/json' },
@@ -80,9 +90,10 @@ export async function handleAdmin(request, env) {
  * Returns a beautiful HTML status dashboard showing all storage nodes.
  */
 async function handleStatusPage(request, env, secret) {
-  const [nodes, stats] = await Promise.all([
+  const [nodes, stats, ipRules] = await Promise.all([
     getAllNodes(env.DB),
     getFileStats(env.DB),
+    getAllIpRules(env.DB).catch(() => []),
   ]);
 
   const totalStorage = nodes.reduce((sum, n) => sum + n.bytes_limit, 0);
@@ -109,12 +120,35 @@ async function handleStatusPage(request, env, secret) {
     </tr>
   `).join('');
 
+  const ipRuleRows = ipRules.map(rule => `
+    <tr style="border-bottom: 1px solid #333;">
+      <td style="padding: 12px; font-weight: bold; color: #c9d1d9;">${escapeHtml(rule.ip_address)}</td>
+      <td style="padding: 12px; font-family: monospace; font-size: 12px; color: #8b949e;">${escapeHtml(rule.ip_hash.slice(0, 12))}...</td>
+      <td style="padding: 12px;">
+        <span style="padding: 4px 10px; border-radius: 20px; font-size: 12px; background: ${rule.rule_type === 'whitelist' ? '#1f4a2e' : '#4a1f1f'}; color: ${rule.rule_type === 'whitelist' ? '#3fb950' : '#f85149'}; font-weight: bold;">
+          ${rule.rule_type.toUpperCase()}
+        </span>
+      </td>
+      <td style="padding: 12px; color: #8b949e; font-size: 13px;">${escapeHtml(rule.reason || 'No reason provided')}</td>
+      <td style="padding: 12px; font-size: 12px; color: #8b949e;">${escapeHtml(new Date(rule.created_at).toLocaleString())}</td>
+      <td style="padding: 12px;">
+        <button onclick="deleteIpRule('${escapeHtml(rule.ip_address)}')" style="background: #da3633; padding: 6px 12px; font-size: 11px; border-radius: 6px;">Remove</button>
+      </td>
+    </tr>
+  `).join('');
+
+  const ipRuleRowsHtml = ipRuleRows || `
+    <tr>
+      <td colspan="6" style="padding: 24px; text-align: center; color: #8b949e;">No IP Firewall Rules defined.</td>
+    </tr>
+  `;
+
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Sharemate Admin — Storage Status</title>
+  <title>Sharemate Admin — Dashboard</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { background: #0d1117; color: #c9d1d9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; padding: 32px; }
@@ -124,15 +158,15 @@ async function handleStatusPage(request, env, secret) {
     .stat-card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 20px; }
     .stat-label { font-size: 12px; color: #8b949e; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
     .stat-value { font-size: 28px; font-weight: bold; color: #58a6ff; }
-    .section-title { font-size: 18px; font-weight: bold; color: #c9d1d9; margin-bottom: 16px; }
+    .section-title { font-size: 18px; font-weight: bold; color: #c9d1d9; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
     table { width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 12px; overflow: hidden; margin-bottom: 32px; }
     th { padding: 12px; text-align: left; background: #21262d; color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
     tr:hover { background: #1c2128; }
-    .add-form { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 24px; }
+    .add-form { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 24px; margin-bottom: 32px; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-bottom: 16px; }
     label { display: block; font-size: 12px; color: #8b949e; margin-bottom: 6px; }
-    input { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px 14px; color: #c9d1d9; font-size: 14px; }
-    input:focus { outline: none; border-color: #58a6ff; }
+    input, select { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px 14px; color: #c9d1d9; font-size: 14px; }
+    input:focus, select:focus { outline: none; border-color: #58a6ff; }
     button { background: #238636; color: white; border: none; border-radius: 8px; padding: 12px 24px; font-size: 14px; font-weight: bold; cursor: pointer; }
     button:hover { background: #2ea043; }
     .success { color: #3fb950; background: #1f4a2e; padding: 12px; border-radius: 8px; margin-top: 12px; display: none; }
@@ -144,7 +178,7 @@ async function handleStatusPage(request, env, secret) {
   <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
     <div>
       <h1>🛡️ Sharemate Admin Panel</h1>
-      <p class="subtitle" style="margin-bottom: 0;">Storage Node Status Dashboard — Keep your access secret!</p>
+      <p class="subtitle" style="margin-bottom: 0;">Storage Node Status Dashboard &amp; IP Firewall Control</p>
     </div>
     <button class="logout-btn" onclick="logout()">Logout</button>
   </div>
@@ -171,8 +205,8 @@ async function handleStatusPage(request, env, secret) {
       <div class="stat-value">${stats.totalDownloads}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Active Nodes</div>
-      <div class="stat-value">${nodes.filter(n => n.is_active).length} / ${nodes.length}</div>
+      <div class="stat-label">IP rules</div>
+      <div class="stat-value">${ipRules.length}</div>
     </div>
   </div>
 
@@ -193,13 +227,10 @@ async function handleStatusPage(request, env, secret) {
 
   <p class="section-title">➕ Add New Storage Account</p>
   <div class="add-form">
-    <p style="color: #8b949e; font-size: 14px; margin-bottom: 20px;">
-      Add a new Cloudflare R2 account to the storage pool. Get these credentials from each account's R2 dashboard.
-    </p>
     <div class="form-grid">
       <div>
         <label>Node ID (make up a name)</label>
-        <input type="text" id="nodeId" placeholder="e.g. acc_2 or friend_john" />
+        <input type="text" id="nodeId" placeholder="e.g. acc_2" />
       </div>
       <div>
         <label>Cloudflare Account ID</label>
@@ -226,12 +257,59 @@ async function handleStatusPage(request, env, secret) {
     <div class="success" id="successMsg">✅ Node added successfully! Refresh the page to see it.</div>
   </div>
 
+  <p class="section-title">🛡️ IP Firewall Rules</p>
+  <table>
+    <thead>
+      <tr>
+        <th>IP Address</th>
+        <th>IP Hash</th>
+        <th>Rule Type</th>
+        <th>Reason</th>
+        <th>Created At</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${ipRuleRowsHtml}
+    </tbody>
+  </table>
+
+  <p class="section-title">➕ Add IP Firewall Rule</p>
+  <div class="add-form">
+    <div class="form-grid">
+      <div>
+        <label>IP Address</label>
+        <input type="text" id="ipAddress" placeholder="e.g. 198.51.100.42" />
+      </div>
+      <div>
+        <label>Rule Type</label>
+        <select id="ruleType">
+          <option value="blacklist">🚫 Blacklist (Block Access)</option>
+          <option value="whitelist">✅ Whitelist (Bypass Limits)</option>
+        </select>
+      </div>
+      <div>
+        <label>Reason / Note</label>
+        <input type="text" id="ruleReason" placeholder="e.g. Abusive behavior / office IP" />
+      </div>
+    </div>
+    <button onclick="addIpRule()">Add Firewall Rule</button>
+    <div class="success" id="ipSuccessMsg">✅ Firewall rule added successfully! Refreshing...</div>
+  </div>
+
   <script>
     const ADMIN_TOKEN = sessionStorage.getItem('admin_secret') || '';
     
     function logout() {
       sessionStorage.removeItem('admin_secret');
       window.location.reload();
+    }
+
+    function getAdminBase() {
+      const basePath = window.location.pathname.endsWith('/') 
+        ? window.location.pathname.slice(0, -1) 
+        : window.location.pathname;
+      return basePath.endsWith('/status') ? basePath.slice(0, -7) : basePath;
     }
 
     async function addNode() {
@@ -250,10 +328,7 @@ async function handleStatusPage(request, env, secret) {
       }
 
       try {
-        const basePath = window.location.pathname.endsWith('/') 
-          ? window.location.pathname.slice(0, -1) 
-          : window.location.pathname;
-        const adminBase = basePath.endsWith('/status') ? basePath.slice(0, -7) : basePath;
+        const adminBase = getAdminBase();
         const res = await fetch(adminBase + '/add-node', {
           method: 'POST',
           headers: {
@@ -265,6 +340,64 @@ async function handleStatusPage(request, env, secret) {
         const json = await res.json();
         if (json.success) {
           document.getElementById('successMsg').style.display = 'block';
+        } else {
+          alert('Error: ' + json.error);
+        }
+      } catch (err) {
+        alert('Network error: ' + err.message);
+      }
+    }
+
+    async function addIpRule() {
+      const data = {
+        ip_address: document.getElementById('ipAddress').value.trim(),
+        rule_type: document.getElementById('ruleType').value,
+        reason: document.getElementById('ruleReason').value.trim(),
+      };
+
+      if (!data.ip_address) {
+        alert('Please enter an IP address!');
+        return;
+      }
+
+      try {
+        const adminBase = getAdminBase();
+        const res = await fetch(adminBase + '/ip-rules', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + ADMIN_TOKEN,
+          },
+          body: JSON.stringify(data),
+        });
+        const json = await res.json();
+        if (json.success) {
+          document.getElementById('ipSuccessMsg').style.display = 'block';
+          setTimeout(() => window.location.reload(), 1000);
+        } else {
+          alert('Error: ' + json.error);
+        }
+      } catch (err) {
+        alert('Network error: ' + err.message);
+      }
+    }
+
+    async function deleteIpRule(ipAddress) {
+      if (!confirm('Are you sure you want to remove the firewall rule for ' + ipAddress + '?')) return;
+
+      try {
+        const adminBase = getAdminBase();
+        const res = await fetch(adminBase + '/delete-ip-rule', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + ADMIN_TOKEN,
+          },
+          body: JSON.stringify({ ip_address: ipAddress }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          window.location.reload();
         } else {
           alert('Error: ' + json.error);
         }
@@ -316,6 +449,90 @@ async function handleAddNode(request, env, adminSecret) {
     }
     console.error('Admin add-node error:', err);
     return jsonError('Failed to add node. Please try again.', 500);
+  }
+}
+
+/**
+ * Handles POST /api/admin/ip-rules — Whitelists or Blacklists an IP
+ */
+async function handleAddIpRule(request, env, adminSecret) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError('Invalid JSON body', 400);
+  }
+
+  const { ip_address, rule_type, reason } = body;
+
+  if (!ip_address || !rule_type) {
+    return jsonError('Both ip_address and rule_type are required', 400);
+  }
+
+  if (rule_type !== 'blacklist' && rule_type !== 'whitelist') {
+    return jsonError('rule_type must be either blacklist or whitelist', 400);
+  }
+
+  try {
+    const ipHash = await hashIp(ip_address.trim(), env.RATE_LIMIT_SALT);
+    await addIpRule(env.DB, {
+      ip_address: ip_address.trim(),
+      ip_hash: ipHash,
+      rule_type,
+      reason: reason ? reason.trim() : '',
+    });
+
+    // Audit log
+    const adminIp = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    await logAdminAction(env.DB, {
+      action: `firewall_${rule_type}`,
+      details: `Added ${rule_type} firewall rule for IP "${ip_address.trim()}" (Reason: ${reason || 'None'})`,
+      ip_address: adminIp,
+    });
+
+    return new Response(JSON.stringify({ success: true, message: `Firewall rule saved successfully!` }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    console.error('Admin add-ip-rule error:', err);
+    return jsonError('Failed to save firewall rule.', 500);
+  }
+}
+
+/**
+ * Handles POST /api/admin/delete-ip-rule — Deletes an IP rule
+ */
+async function handleDeleteIpRule(request, env, adminSecret) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError('Invalid JSON body', 400);
+  }
+
+  const { ip_address } = body;
+
+  if (!ip_address) {
+    return jsonError('ip_address is required', 400);
+  }
+
+  try {
+    await deleteIpRule(env.DB, ip_address.trim());
+
+    // Audit log
+    const adminIp = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    await logAdminAction(env.DB, {
+      action: 'firewall_delete',
+      details: `Deleted firewall rule for IP "${ip_address.trim()}"`,
+      ip_address: adminIp,
+    });
+
+    return new Response(JSON.stringify({ success: true, message: `Firewall rule deleted successfully!` }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    console.error('Admin delete-ip-rule error:', err);
+    return jsonError('Failed to delete firewall rule.', 500);
   }
 }
 

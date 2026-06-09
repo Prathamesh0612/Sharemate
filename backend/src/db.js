@@ -358,7 +358,20 @@ export async function recordOtpResend(db, pin) {
  * @param {number} maxCount - Max requests per hour
  * @returns {Promise<boolean>} - true = allowed, false = blocked
  */
+async function checkIfWhitelisted(db, ipHash) {
+  try {
+    const rule = await db
+      .prepare(`SELECT rule_type FROM ip_rules WHERE ip_hash = ?`)
+      .bind(ipHash)
+      .first();
+    return rule && rule.rule_type === 'whitelist';
+  } catch (err) {
+    return false;
+  }
+}
+
 export async function checkAndIncrementRateLimit(db, ipHash, action, maxCount) {
+  if (await checkIfWhitelisted(db, ipHash)) return true;
   const hourBucket = new Date().toISOString().slice(0, 13); // "2025-05-23T14"
 
   // Check current count
@@ -382,6 +395,7 @@ export async function checkAndIncrementRateLimit(db, ipHash, action, maxCount) {
 }
 
 export async function checkAndIncrementDailyRateLimit(db, ipHash, action, maxCount) {
+  if (await checkIfWhitelisted(db, ipHash)) return true;
   const dayBucket = new Date().toISOString().slice(0, 10);
 
   const existing = await db
@@ -549,10 +563,49 @@ export async function recordWrongPinAttempt(db, ipHash) {
 }
 
 export async function checkWrongPinBanned(db, ipHash) {
+  if (await checkIfWhitelisted(db, ipHash)) return false;
   const hourBucket = new Date().toISOString().slice(0, 13);
   const record = await db
     .prepare(`SELECT count FROM rate_limits WHERE ip_hash = ? AND action = 'wrong_pin' AND hour_bucket = ?`)
     .bind(ipHash, hourBucket)
     .first();
   return record && record.count >= 8; // Ban after 8 attempts in the hour
+}
+
+// IP Rules (Blacklist/Whitelist)
+export async function getIpRule(db, ipHash) {
+  try {
+    return await db
+      .prepare(`SELECT rule_type FROM ip_rules WHERE ip_hash = ?`)
+      .bind(ipHash)
+      .first();
+  } catch (err) {
+    return null;
+  }
+}
+
+export async function addIpRule(db, { ip_address, ip_hash, rule_type, reason }) {
+  await db
+    .prepare(`
+      INSERT INTO ip_rules (ip_address, ip_hash, rule_type, reason)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(ip_address) DO UPDATE SET rule_type = EXCLUDED.rule_type, reason = EXCLUDED.reason, ip_hash = EXCLUDED.ip_hash
+    `)
+    .bind(ip_address, ip_hash, rule_type, reason)
+    .run();
+}
+
+export async function deleteIpRule(db, ip_address) {
+  await db
+    .prepare(`DELETE FROM ip_rules WHERE ip_address = ?`)
+    .bind(ip_address)
+    .run();
+}
+
+export async function getAllIpRules(db) {
+  try {
+    return (await db.prepare(`SELECT * FROM ip_rules ORDER BY created_at DESC`).all()).results;
+  } catch (err) {
+    return [];
+  }
 }
