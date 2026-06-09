@@ -14,6 +14,7 @@ import Connect from './pages/Connect';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import NotFound from './pages/NotFound';
 import DecorativeElements from './components/DecorativeElements';
+import AdminRedirect from './pages/AdminRedirect';
 function App() {
   const [isMobile, setIsMobile] = useState(false);
 
@@ -44,6 +45,8 @@ function App() {
               <Route path="/services" element={<Services />} />
               <Route path="/team" element={<Team />} />
               <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+              <Route path="/admin" element={<AdminRedirect />} />
+              <Route path="/admin/*" element={<AdminRedirect />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
