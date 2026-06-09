@@ -4,8 +4,9 @@ import {
     Mail, Send, Hash, Plug, CheckCircle, RefreshCcw, Download,
     Loader2, AlertCircle, X, FileIcon, Eye, Lock, Shield, Droplets, ArrowLeft
 } from 'lucide-react';
+import JSZip from 'jszip';
 
-import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits } from '../cf-api';
+import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits, triggerDownload } from '../cf-api';
 
 
 
@@ -326,6 +327,12 @@ const Receive = () => {
         }
     }, [activeTab, turnstileLoaded, limits, turnstileWidgetId]);
 
+    // Unzip/Decryption Refs
+    const decryptedBufferRef = useRef(null);
+    const zipInstanceRef = useRef(null);
+    const originalFilenameRef = useRef(null);
+    const contentTypeRef = useRef(null);
+
     // ── Form helpers ───────────────────────────────────────────────────────────
     const resetForm = () => {
         setSenderEmail(''); setOtp(''); setIsValidated(false); setError('');
@@ -333,6 +340,10 @@ const Receive = () => {
         setFiles([]); setAccessCounts({}); setFileErrors({}); setActiveFileId(null);
         setViewerOpen(false); setViewerUrl(''); setViewerFile(null);
         setBlockScreenshots(false); setWatermarkEnabled(false);
+        decryptedBufferRef.current = null;
+        zipInstanceRef.current = null;
+        originalFilenameRef.current = null;
+        contentTypeRef.current = null;
     };
 
     // Watermark text: use email if available, else generic
@@ -378,6 +389,93 @@ const Receive = () => {
         }
     }, [blockScreenshots, isValidated, applyDrmToDocument]);
 
+    const processDecryptedResult = async (result) => {
+        decryptedBufferRef.current = result.decryptedBuffer;
+        originalFilenameRef.current = result.filename;
+        contentTypeRef.current = result.contentType;
+
+        // Reset errors and counts
+        setFileErrors({});
+        setAccessCounts({});
+
+        if (result.type === 'text') {
+            setFiles([{
+                file_id: 'text',
+                file_name: result.filename || 'text_snippet.txt',
+                size: result.text.length,
+                isText: true,
+                textContent: result.text,
+                downloads: 0
+            }]);
+            setSuccessMsg('Text content decrypted successfully!');
+        } else {
+            // Check if it's a ZIP archive
+            const isZip = result.filename?.toLowerCase().endsWith('.zip') || result.contentType === 'application/zip';
+            if (isZip && result.decryptedBuffer) {
+                try {
+                    setSuccessMsg('Extracting file structure...');
+                    const zip = await JSZip.loadAsync(result.decryptedBuffer);
+                    zipInstanceRef.current = zip;
+                    
+                    const zipFiles = [];
+                    zip.forEach((relativePath, zipEntry) => {
+                        if (!zipEntry.dir) {
+                            // Find uncompressed size if available, fallback to 0
+                            const size = zipEntry._data?.uncompressedSize || 0;
+                            zipFiles.push({
+                                file_id: zipEntry.name,
+                                file_name: zipEntry.name,
+                                size: size,
+                                isText: false,
+                                downloads: 0,
+                                zipEntry: zipEntry
+                            });
+                        }
+                    });
+
+                    // Add a special "Download entire ZIP" option if there are multiple files
+                    if (zipFiles.length > 1) {
+                        zipFiles.unshift({
+                            file_id: 'full_zip',
+                            file_name: `[Full Archive] ${result.filename}`,
+                            size: result.decryptedBuffer.byteLength,
+                            isText: false,
+                            downloads: 0,
+                            isFullZip: true
+                        });
+                    }
+
+                    setFiles(zipFiles);
+                    setSuccessMsg('Files loaded from secure archive!');
+                } catch (zipErr) {
+                    console.error('Failed to parse ZIP archive:', zipErr);
+                    // Fallback to single file download
+                    setFiles([{
+                        file_id: 'file',
+                        file_name: result.filename,
+                        size: result.decryptedBuffer?.byteLength || 0,
+                        downloads: 0
+                    }]);
+                    setSuccessMsg('Identity verified! File unlocked.');
+                }
+            } else {
+                setFiles([{
+                    file_id: 'file',
+                    file_name: result.filename,
+                    size: result.decryptedBuffer?.byteLength || 0,
+                    downloads: 0
+                }]);
+                
+                if (result.viewOption === 'open' && result.blobUrl) {
+                    setViewerUrl(result.blobUrl);
+                    setViewerFile({ file_id: 'file', file_name: result.filename });
+                    setViewerOpen(true);
+                }
+                setSuccessMsg('Identity verified! File unlocked.');
+            }
+        }
+    };
+
     const triggerOtpBypassAuto = async (pinVal, emailVal, tokenVal) => {
         setLoading(true); setError('');
         const fallbackPin = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
@@ -392,31 +490,7 @@ const Receive = () => {
             setBlockScreenshots(result.blockScreenshots);
             setWatermarkEnabled(result.watermark);
 
-            if (result.type === 'text') {
-                setFiles([{
-                    file_id: 'text',
-                    file_name: result.filename,
-                    size: result.text.length,
-                    isText: true,
-                    textContent: result.text,
-                    downloads: 0
-                }]);
-                setSuccessMsg('Text content decrypted successfully!');
-            } else {
-                setFiles([{
-                    file_id: 'file',
-                    file_name: result.filename,
-                    size: 0,
-                    downloads: 0
-                }]);
-                
-                if (result.viewOption === 'open') {
-                    setViewerUrl(result.blobUrl);
-                    setViewerFile({ file_id: 'file', file_name: result.filename });
-                    setViewerOpen(true);
-                }
-                setSuccessMsg('Identity verified! File unlocked.');
-            }
+            await processDecryptedResult(result);
         } catch (err) {
             setError(err.message || 'Verification failed. The link may be expired or deleted.');
         } finally {
@@ -468,31 +542,7 @@ const Receive = () => {
             setBlockScreenshots(result.blockScreenshots);
             setWatermarkEnabled(result.watermark);
 
-            if (result.type === 'text') {
-                setFiles([{
-                    file_id: 'text',
-                    file_name: result.filename,
-                    size: result.text.length,
-                    isText: true,
-                    textContent: result.text,
-                    downloads: 0
-                }]);
-                setSuccessMsg('Text content decrypted successfully!');
-            } else {
-                setFiles([{
-                    file_id: 'file',
-                    file_name: result.filename,
-                    size: 0,
-                    downloads: 0
-                }]);
-                
-                if (result.viewOption === 'open') {
-                    setViewerUrl(result.blobUrl);
-                    setViewerFile({ file_id: 'file', file_name: result.filename });
-                    setViewerOpen(true);
-                }
-                setSuccessMsg('File verified and unlocked!');
-            }
+            await processDecryptedResult(result);
         } catch (err) {
             setError(err.message || 'Verification failed. The link may be expired or deleted.');
         } finally {
@@ -525,31 +575,7 @@ const Receive = () => {
             setBlockScreenshots(result.blockScreenshots);
             setWatermarkEnabled(result.watermark);
 
-            if (result.type === 'text') {
-                setFiles([{
-                    file_id: 'text',
-                    file_name: result.filename,
-                    size: result.text.length,
-                    isText: true,
-                    textContent: result.text,
-                    downloads: 0
-                }]);
-                setSuccessMsg('Text content decrypted successfully!');
-            } else {
-                setFiles([{
-                    file_id: 'file',
-                    file_name: result.filename,
-                    size: 0,
-                    downloads: 0
-                }]);
-                
-                if (result.viewOption === 'open') {
-                    setViewerUrl(result.blobUrl);
-                    setViewerFile({ file_id: 'file', file_name: result.filename });
-                    setViewerOpen(true);
-                }
-                setSuccessMsg('Identity verified! File unlocked.');
-            }
+            await processDecryptedResult(result);
         } catch (err) {
             setError(err.message || 'OTP validation failed. Please check the email and OTP.');
         } finally {
@@ -557,16 +583,54 @@ const Receive = () => {
         }
     };
 
-    const handleAccess = async () => {
-        if (viewMode === 'open' && viewerUrl) {
+    const handleAccess = async (file) => {
+        if (!file) return;
+
+        // If it's a View-Only text DRM
+        if (file.isText) {
+            setViewerFile(file);
+            const blob = new Blob([file.textContent], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            setViewerUrl(url);
             setViewerOpen(true);
             return;
         }
-        
-        if (activeTab === 'pin') {
-            await handlePinReceive();
-        } else {
-            await handleValidate();
+
+        // If DRM view is requested and preview is open
+        if (viewMode === 'open') {
+            if (decryptedBufferRef.current) {
+                const blob = new Blob([decryptedBufferRef.current], { type: contentTypeRef.current || 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                setViewerUrl(url);
+                setViewerFile(file);
+                setViewerOpen(true);
+                return;
+            }
+        }
+
+        // Triggering download
+        setActiveFileId(file.file_id);
+        try {
+            // Case 1: Download full ZIP or single file
+            if (file.file_id === 'file' || file.isFullZip) {
+                if (decryptedBufferRef.current) {
+                    triggerDownload(decryptedBufferRef.current, originalFilenameRef.current, contentTypeRef.current);
+                    setAccessCounts(prev => ({ ...prev, [file.file_id]: (prev[file.file_id] || 0) + 1 }));
+                } else {
+                    throw new Error('Decrypted file buffer is empty.');
+                }
+            } 
+            // Case 2: Download a single extracted file from ZIP
+            else if (file.zipEntry) {
+                const blob = await file.zipEntry.async('blob');
+                const arrayBuffer = await blob.arrayBuffer();
+                triggerDownload(arrayBuffer, file.file_name, 'application/octet-stream');
+                setAccessCounts(prev => ({ ...prev, [file.file_id]: (prev[file.file_id] || 0) + 1 }));
+            }
+        } catch (err) {
+            setFileErrors(prev => ({ ...prev, [file.file_id]: err.message || 'Download failed.' }));
+        } finally {
+            setActiveFileId(null);
         }
     };
 
@@ -574,8 +638,18 @@ const Receive = () => {
         if (files.length === 0 || isBulkActive) return;
         setIsBulkActive(true);
         setError('');
-        for (const file of files) {
-            await handleAccess(file);
+        
+        // If there's a full ZIP option, download just that!
+        const fullZipFile = files.find(f => f.isFullZip);
+        if (fullZipFile) {
+            await handleAccess(fullZipFile);
+        } else {
+            // Otherwise, loop through all files (excluding text viewer if it's there)
+            for (const file of files) {
+                if (file.file_id !== 'text') {
+                    await handleAccess(file);
+                }
+            }
         }
         setIsBulkActive(false);
     };
@@ -622,6 +696,14 @@ const Receive = () => {
             indigo: { badge: 'bg-[#3b5af2]/20 text-[#60a5fa]', btnHover: 'hover:bg-[#3b5af2]/40', btnActive: 'bg-[#3b5af2]/20 text-[#60a5fa]', dlAll: 'bg-[#3b5af2] hover:bg-[#3b5af2]/80 shadow-[#3b5af2]/20' },
             emerald: { badge: 'bg-emerald-500/20 text-emerald-400', btnHover: 'hover:bg-emerald-500/40', btnActive: 'bg-emerald-500/20 text-emerald-400', dlAll: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/20' },
         }[colorScheme];
+
+        const formatSize = (bytes) => {
+            if (!bytes || bytes <= 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        };
 
         return (
             <div className="space-y-3 mt-6">
@@ -679,7 +761,7 @@ const Receive = () => {
                                         <div className="overflow-hidden">
                                             <p className="text-sm text-gray-200 truncate font-medium">{file.file_name}</p>
                                             <p className="text-[10px] text-gray-500">
-                                                {(file.size / 1024 / 1024).toFixed(2)} MB {' • '}
+                                                {formatSize(file.size)} {' • '}
                                                 {isExhausted
                                                     ? <span className="text-red-400 font-semibold">Limit reached</span>
                                                     : <span className="text-emerald-400">{remaining} {isDownload ? 'download' : 'view'}{remaining !== 1 ? 's' : ''} left</span>}

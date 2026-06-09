@@ -405,13 +405,15 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
       type: 'file', filename,
       blobUrl,       // Caller opens this in DRM viewer
       viewOption: 'open', blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+      decryptedBuffer,
     };
   } else {
-    triggerDownload(decryptedBuffer, filename, contentType);
-    onProgress(100, 'Download started!');
+    onProgress(100, 'Ready to download!');
     return {
       type: 'file', filename,
       viewOption: 'download', blockScreenshots: false, watermark: false,
+      decryptedBuffer,
+      contentType: contentType || 'application/octet-stream'
     };
   }
 }
@@ -532,7 +534,7 @@ async function downloadWithProgress(response, onProgress) {
   return result.buffer;
 }
 
-function triggerDownload(buffer, filename, contentType = 'application/octet-stream') {
+export function triggerDownload(buffer, filename, contentType = 'application/octet-stream') {
   const blob = new Blob([buffer], { type: contentType });
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
