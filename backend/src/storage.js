@@ -120,6 +120,11 @@ export async function getPresignedDeleteUrl(node, fileKey, expiresInSeconds = 30
   });
 }
 
+function strictUriEncode(str) {
+  return encodeURIComponent(str)
+    .replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
 /**
  * Core AWS Signature Version 4 Presigned URL generator.
  * Works in Cloudflare Workers using the SubtleCrypto Web Crypto API.
@@ -168,7 +173,7 @@ async function signS3Url({
   }, {});
 
   const canonicalQueryString = Object.entries(sortedParams)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .map(([k, v]) => `${strictUriEncode(k)}=${strictUriEncode(v)}`)
     .join('&');
 
   // Canonical headers (only 'host' is signed for presigned URLs)
