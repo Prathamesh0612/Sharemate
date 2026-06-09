@@ -21,6 +21,7 @@ import {
   checkAndIncrementRateLimit, checkAndIncrementDailyRateLimit,
   checkOtpAttempts, incrementOtpAttempts, clearOtpAttempts,
   logAdminAction, getDailyStats, incrementUploadStats, incrementEmailStats,
+  recordWrongPinAttempt, checkWrongPinBanned,
 } from './db.js';
 import { getPresignedUploadUrl, getPresignedDownloadUrl, getPresignedDeleteUrl, getR2ObjectMetadata } from './storage.js';
 import {
@@ -462,6 +463,13 @@ async function handleResolvePin(pin, request, env, ctx) {
   // ── Rate limiting: 100 PIN resolutions per IP per hour (D1-backed, survives cold starts) ──
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
+
+  // Check if banned due to too many wrong PIN attempts (8 failed attempts = 1 hour ban)
+  const isBanned = await checkWrongPinBanned(env.DB, ipHash);
+  if (isBanned) {
+    return jsonError('Too many wrong PIN attempts. You are temporarily banned for 1 hour.', 403);
+  }
+
   const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'resolve_pin', 100);
   if (!allowed) {
     return jsonError('Too many attempts. Please try again later.', 429);
@@ -474,6 +482,9 @@ async function handleResolvePin(pin, request, env, ctx) {
 
   const result = await getFileByPin(env.DB, pin);
   if (result.error) {
+    // Record wrong PIN attempt
+    await recordWrongPinAttempt(env.DB, ipHash);
+
     // If the file is expired or deleted, cache it in memory to block repeat spammers
     if (result.error.includes('expired') || result.error.includes('limit') || result.error.includes('not found')) {
       memoryExpiredPins.add(pin);

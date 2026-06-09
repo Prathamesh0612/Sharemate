@@ -535,3 +535,24 @@ export async function logAdminAction(db, { action, details, ip_address }) {
     }
   }
 }
+
+// WRONG PIN BRUTE FORCE PROTECTION
+export async function recordWrongPinAttempt(db, ipHash) {
+  const hourBucket = new Date().toISOString().slice(0, 13);
+  await db
+    .prepare(`
+      INSERT INTO rate_limits (ip_hash, action, hour_bucket, count) VALUES (?, 'wrong_pin', ?, 1)
+      ON CONFLICT(ip_hash, action, hour_bucket) DO UPDATE SET count = count + 1
+    `)
+    .bind(ipHash, hourBucket)
+    .run();
+}
+
+export async function checkWrongPinBanned(db, ipHash) {
+  const hourBucket = new Date().toISOString().slice(0, 13);
+  const record = await db
+    .prepare(`SELECT count FROM rate_limits WHERE ip_hash = ? AND action = 'wrong_pin' AND hour_bucket = ?`)
+    .bind(ipHash, hourBucket)
+    .first();
+  return record && record.count >= 8; // Ban after 8 attempts in the hour
+}

@@ -1003,11 +1003,11 @@ const Receive = () => {
                                 {/* ── PIN TAB ── */}
                                 {activeTab === 'pin' && (
                                     <div className="space-y-4">
-                                        <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block">8-Digit PIN</label>
-                                        <input type="text" maxLength="8" placeholder="• • • • • • • •"
+                                        <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block">Enter PIN (5-10 Digits)</label>
+                                        <input type="text" maxLength="10" placeholder="• • • • • • • • • •"
                                             className="neo-input text-center text-2xl sm:text-3xl font-bold tracking-[0.4em] sm:tracking-[0.6em]"
                                             value={pinCode}
-                                            onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                                            onChange={(e) => setPinCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
                                             onKeyDown={(e) => e.key === 'Enter' && handlePinReceive()} />
                                         <button onClick={handlePinReceive} disabled={loading}
                                             className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50">

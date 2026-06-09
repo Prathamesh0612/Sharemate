@@ -55,6 +55,7 @@ const Upload = () => {
     const [viewOption, setViewOption] = useState('download');
     const [blockScreenshots, setBlockScreenshots] = useState(false);
     const [watermark, setWatermark] = useState(false);
+    const [pinLength, setPinLength] = useState(8);
 
     // Upload state
     const [loading, setLoading] = useState(false);
@@ -204,9 +205,9 @@ const Upload = () => {
         setMaxDownloads(3);
         setOtpLength(6);
         setOtpType('numeric');
-        setViewOption('download');
         setBlockScreenshots(false);
         setWatermark(false);
+        setPinLength(8);
     };
 
     const addEmail = (e) => {
@@ -314,6 +315,7 @@ const Upload = () => {
                     otpLength: Number(otpLength),
                     otpType,
                     turnstileToken,
+                    pinLength: Number(pinLength),
                 });
                 result = {
                     status: 'success',
@@ -335,6 +337,7 @@ const Upload = () => {
                     otpLength: Number(otpLength),
                     otpType,
                     turnstileToken,
+                    pinLength: Number(pinLength),
                 });
                 
                 // For successData, use the first file's results
@@ -758,15 +761,60 @@ const Upload = () => {
                                 </div>
                             )}
                             {activeTab === 'pin' && (
-                                <div className="glass rounded-2xl p-5 flex items-start gap-4">
-                                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
-                                        <Hash className="w-6 h-6 text-emerald-400" />
+                                <div className="glass rounded-2xl p-5 space-y-4">
+                                    <div className="flex items-start gap-4">
+                                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                                            <Hash className="w-6 h-6 text-emerald-400" />
+                                        </div>
+                                        <div className="space-y-1 flex-1">
+                                            <p className="text-sm text-white font-semibold">PIN Code Delivery</p>
+                                            <p className="text-xs text-gray-400 leading-relaxed">
+                                                A short numerical PIN will be generated after upload. Share it in person or over a quick chat for easy access.
+                                            </p>
+                                        </div>
                                     </div>
-                                    <div className="space-y-1">
-                                        <p className="text-sm text-white font-semibold">PIN Code Delivery</p>
-                                        <p className="text-xs text-gray-400 leading-relaxed">
-                                            A short numerical PIN will be generated after upload. Share it in person or over a quick chat for easy access.
-                                        </p>
+                                    
+                                    {/* Custom PIN Length Control */}
+                                    <div className="pt-3 border-t border-white/5 space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">PIN Length</span>
+                                            <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1 font-mono">
+                                                {pinLength} Digits
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-[10px] font-bold text-gray-500 font-mono">5</span>
+                                            <div className="relative flex-1 flex items-center">
+                                                <input
+                                                    type="range"
+                                                    min="5"
+                                                    max="10"
+                                                    value={pinLength}
+                                                    onChange={(e) => setPinLength(Number(e.target.value))}
+                                                    className="w-full h-1.5 bg-black/40 rounded-lg appearance-none cursor-pointer accent-emerald-500 focus:outline-none focus:ring-0"
+                                                    style={{
+                                                        background: `linear-gradient(to right, #10b981 0%, #10b981 ${(pinLength - 5) * 20}%, rgba(255, 255, 255, 0.05) ${(pinLength - 5) * 20}%, rgba(255, 255, 255, 0.05) 100%)`
+                                                    }}
+                                                />
+                                            </div>
+                                            <span className="text-[10px] font-bold text-gray-500 font-mono">10</span>
+                                        </div>
+                                        <div className="flex justify-between px-1">
+                                            {[5, 6, 7, 8, 9, 10].map((len) => (
+                                                <button
+                                                    key={len}
+                                                    type="button"
+                                                    onClick={() => setPinLength(len)}
+                                                    className={`text-[10px] font-bold transition-all px-2 py-1 rounded-md ${
+                                                        pinLength === len
+                                                            ? 'text-emerald-400 bg-emerald-500/10 scale-110'
+                                                            : 'text-gray-500 hover:text-gray-300'
+                                                    }`}
+                                                >
+                                                    {len}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
                                 </div>
                             )}
@@ -1024,6 +1072,57 @@ const Upload = () => {
                                                     <option value="numeric">Numbers only</option>
                                                     <option value="alphanumeric">Alphanumeric</option>
                                                 </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* ── SECTION 1.5: PIN Configuration ── */}
+                                {(activeTab === 'pin' || (activeTab === 'email' && emailWithPin)) && (
+                                    <div className="space-y-4">
+                                        <div className="flex items-center gap-2 text-emerald-400">
+                                            <Hash size={13} className="flex-shrink-0" />
+                                            <span className="text-[10px] uppercase font-black tracking-widest">PIN Configuration</span>
+                                        </div>
+                                        <div className="glass rounded-2xl p-4 space-y-3">
+                                            <div className="flex justify-between items-center">
+                                                <span className="text-xs font-semibold text-gray-400">PIN Size</span>
+                                                <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1 font-mono">
+                                                    {pinLength} Digits
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-[10px] font-bold text-gray-500 font-mono">5</span>
+                                                <div className="relative flex-1 flex items-center">
+                                                    <input
+                                                        type="range"
+                                                        min="5"
+                                                        max="10"
+                                                        value={pinLength}
+                                                        onChange={(e) => setPinLength(Number(e.target.value))}
+                                                        className="w-full h-1.5 bg-black/40 rounded-lg appearance-none cursor-pointer accent-emerald-500 focus:outline-none focus:ring-0"
+                                                        style={{
+                                                            background: `linear-gradient(to right, #10b981 0%, #10b981 ${(pinLength - 5) * 20}%, rgba(255, 255, 255, 0.05) ${(pinLength - 5) * 20}%, rgba(255, 255, 255, 0.05) 100%)`
+                                                        }}
+                                                    />
+                                                </div>
+                                                <span className="text-[10px] font-bold text-gray-500 font-mono">10</span>
+                                            </div>
+                                            <div className="flex justify-between px-1">
+                                                {[5, 6, 7, 8, 9, 10].map((len) => (
+                                                    <button
+                                                        key={len}
+                                                        type="button"
+                                                        onClick={() => setPinLength(len)}
+                                                        className={`text-[10px] font-bold transition-all px-2 py-1 rounded-md ${
+                                                            pinLength === len
+                                                                ? 'text-emerald-400 bg-emerald-500/10 scale-110'
+                                                                : 'text-gray-500 hover:text-gray-300'
+                                                        }`}
+                                                    >
+                                                        {len}
+                                                    </button>
+                                                ))}
                                             </div>
                                         </div>
                                     </div>

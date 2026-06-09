@@ -57,6 +57,7 @@ export async function cfUpload({
   otpLength = 6,
   otpType = 'numeric',
   onProgress = () => {},
+  pinLength = 8,
 }) {
   if (!files || files.length === 0) throw new Error('No files provided.');
 
@@ -79,6 +80,7 @@ export async function cfUpload({
   const result = await uploadSingleFile(fileToUpload, {
     deliveryMode, recipientEmails, expirySeconds, maxDownloads,
     viewOption, blockScreenshots, watermark, otpLength, otpType,
+    pinLength,
   }, onProgress);
 
   return [result];
@@ -115,11 +117,12 @@ export async function cfUploadText({
   otpLength = 6,
   otpType = 'numeric',
   onProgress = () => {},
+  pinLength = 8,
 }) {
   if (!text || !text.trim()) throw new Error('No text content provided.');
 
   onProgress(10, 'Generating encryption key...');
-  const password = generatePinForEncryption();
+  const password = generatePinForEncryption(pinLength);
   const salt     = crypto.getRandomValues(new Uint8Array(16));
   const iv       = crypto.getRandomValues(new Uint8Array(12));
   const aesKey   = await deriveKey(password, salt);
@@ -186,11 +189,11 @@ async function requestAndSaveText({
 // ── Internal: upload a single file ───────────────────────────────────────────
 async function uploadSingleFile(file, opts, onProgress) {
   const { deliveryMode, recipientEmails, expirySeconds, maxDownloads,
-    viewOption, blockScreenshots, watermark, otpLength, otpType, turnstileToken } = opts;
+    viewOption, blockScreenshots, watermark, otpLength, otpType, turnstileToken, pinLength } = opts;
 
   // STEP 1: Generate encryption key
   onProgress(5, 'Generating encryption key...');
-  const password = generatePinForEncryption();
+  const password = generatePinForEncryption(pinLength);
   const salt     = crypto.getRandomValues(new Uint8Array(16));
   const iv       = crypto.getRandomValues(new Uint8Array(12));
   const aesKey   = await deriveKey(password, salt);
@@ -456,9 +459,11 @@ export function buildShareUrl(pin, key, mode = '', file_id = '') {
 // WEB CRYPTO API HELPERS (built into all modern browsers)
 // ============================================================
 
-// ── Utility: Generate an 8-digit PIN for encryption ──────────────────────────
-export function generatePinForEncryption() {
-  return Math.floor(10000000 + Math.random() * 90000000).toString();
+// ── Utility: Generate a custom-length PIN for encryption ────────────────────
+export function generatePinForEncryption(length = 8) {
+  const min = Math.pow(10, length - 1);
+  const max = Math.pow(10, length) - 1;
+  return Math.floor(min + Math.random() * (max - min + 1)).toString();
 }
 
 async function deriveKey(password, salt) {
