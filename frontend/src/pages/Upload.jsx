@@ -61,6 +61,7 @@ const Upload = () => {
     const [error, setError] = useState('');
     const [successData, setSuccessData] = useState(null);
     const [copied, setCopied] = useState(false);
+    const [copiedPin, setCopiedPin] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
     const [showText, setShowText] = useState(true);
@@ -363,6 +364,14 @@ const Upload = () => {
         }
     };
 
+    const handleCopyPin = () => {
+        if (successData?.pin) {
+            navigator.clipboard.writeText(successData.pin);
+            setCopiedPin(true);
+            setTimeout(() => setCopiedPin(false), 2000);
+        }
+    };
+
     const handleDelete = async () => {
         if (!successData?.token) return;
 
@@ -433,11 +442,20 @@ const Upload = () => {
 
                     {/* PIN Section: Show in PIN tab, or in Email tab if PIN was toggled */}
                     {((activeTab === 'pin') || (activeTab === 'email' && emailWithPin)) && successData.pin && (
-                        <div className="glass rounded-2xl p-5 mb-5">
+                        <div className="glass rounded-2xl p-5 mb-5 flex flex-col items-center justify-center">
                             <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">PIN Code</p>
-                            <p className="text-4xl font-black tracking-[0.4em] text-white" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>
-                                {successData.pin}
-                            </p>
+                            <div className="flex items-center justify-center gap-2 pl-[0.4em]">
+                                <p className="text-4xl font-black tracking-[0.4em] text-white" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>
+                                    {successData.pin}
+                                </p>
+                                <button
+                                    onClick={handleCopyPin}
+                                    className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white transition-all ml-2 flex-shrink-0"
+                                    title="Copy PIN Code"
+                                >
+                                    {copiedPin ? <CheckCircle size={18} className="text-emerald-400" /> : <Copy size={18} />}
+                                </button>
+                            </div>
                         </div>
                     )}
 

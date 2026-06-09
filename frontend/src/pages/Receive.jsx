@@ -935,7 +935,6 @@ const Receive = () => {
                                         {isValidated && files.length > 0 && renderFileList('emerald')}
                                     </div>
                                 )}
-                                )}
                         </div>
                     </div>
                 </div>
