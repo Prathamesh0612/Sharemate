@@ -93,17 +93,7 @@ const Upload = () => {
         fetchLimits();
     }, []);
 
-    // Large File Enforcements: Files > 250 MB force 1 hour expiry & 1 max download limit
-    useEffect(() => {
-        const totalSize = uploadType === 'file' ? files.reduce((acc, f) => acc + f.size, 0) : 0;
-        if (totalSize > 250 * 1024 * 1024) {
-            setExpiryDays(0);
-            setExpiryHours(1);
-            setExpiryMinutes(0);
-            setExpirySeconds(0);
-            setMaxDownloads(1);
-        }
-    }, [files, uploadType]);
+
 
     // Calculate dynamic values for Turnstile check
     const totalSize = uploadType === 'file' ? files.reduce((acc, f) => acc + f.size, 0) : 0;
@@ -892,114 +882,7 @@ const Upload = () => {
                                 </div>
                             )}
 
-                            {/* Mobile Collapsible Server Capacity Limits */}
-                            {limits && (
-                                <div className="lg:hidden mt-4 border border-white/5 rounded-2xl bg-white/5 overflow-hidden">
-                                    <button 
-                                        type="button"
-                                        onClick={() => setShowMobileLimits(!showMobileLimits)}
-                                        className="w-full flex justify-between items-center px-4 py-3 text-xs font-bold text-gray-400 hover:text-white transition-colors"
-                                    >
-                                        <span className="flex items-center gap-1.5">
-                                            <Settings size={12} className="text-indigo-400" />
-                                            System Storage & Emails
-                                        </span>
-                                        <span className="text-[10px] text-indigo-400 font-black uppercase tracking-wider">
-                                            {showMobileLimits ? "Hide Limits" : "Show Limits"}
-                                        </span>
-                                    </button>
-                                    {showMobileLimits && (
-                                        <div className="px-4 pb-4 pt-1 space-y-3.5 border-t border-white/5 bg-black/10">
-                                            {/* Email usage */}
-                                            <div className="space-y-1">
-                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
-                                                    <span>Emails Sent</span>
-                                                    <span className={limits.global.emailsSentToday >= 240 ? "text-red-400" : "text-emerald-400"}>
-                                                        {limits.global.emailsSentToday}/240
-                                                    </span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                                                    <div 
-                                                        className={`h-full rounded-full transition-all duration-500 ${limits.global.emailsSentToday >= 240 ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" : "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]"}`}
-                                                        style={{ width: `${Math.min(100, (limits.global.emailsSentToday / 240) * 100)}%` }}
-                                                    />
-                                                </div>
-                                            </div>
 
-                                            {/* Global daily bandwidth usage */}
-                                            <div className="space-y-1">
-                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
-                                                    <span>Daily Bandwidth</span>
-                                                    <span>
-                                                        {formatBytes(limits.global.uploadsBytesToday)}/6.0 GB
-                                                    </span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                                                    <div 
-                                                        className="h-full rounded-full bg-blue-500"
-                                                        style={{ width: `${Math.min(100, (limits.global.uploadsBytesToday / (6.0 * 1024 * 1024 * 1024)) * 100)}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* Daily uploads count */}
-                                            <div className="space-y-1">
-                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
-                                                    <span>Daily Uploads</span>
-                                                    <span>
-                                                        {limits.global.uploadsToday}/300
-                                                    </span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                                                    <div 
-                                                        className="h-full rounded-full bg-violet-500"
-                                                        style={{ width: `${Math.min(100, (limits.global.uploadsToday / 300) * 100)}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* Large Uploads count */}
-                                            <div className="space-y-1">
-                                                <div className="flex justify-between text-[10px] font-medium text-gray-400">
-                                                    <span>Large Uploads (&gt;250MB)</span>
-                                                    <span>
-                                                        {limits.global.largeUploadsToday}/8
-                                                    </span>
-                                                </div>
-                                                <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
-                                                    <div 
-                                                        className="h-full rounded-full bg-amber-500"
-                                                        style={{ width: `${Math.min(100, (limits.global.largeUploadsToday / 8) * 100)}%` }}
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            {/* Storage Node statuses */}
-                                            {limits.nodes && limits.nodes.length > 0 && (
-                                                <div className="space-y-2.5 pt-2 border-t border-white/5">
-                                                    <div className="text-[8px] uppercase font-black tracking-widest text-gray-500">Storage Node Margins</div>
-                                                    {limits.nodes.map((node, index) => (
-                                                        <div key={node.nodeId} className="space-y-1">
-                                                            <div className="flex justify-between text-[9px] font-bold text-gray-400">
-                                                                <span>Node {index + 1} ({node.nodeId.substring(0, 5)})</span>
-                                                                <span className={node.isActive ? "text-indigo-400" : "text-red-400"}>
-                                                                    {formatBytes(node.bytesUsed)}/{formatBytes(node.bytesLimit)}
-                                                                </span>
-                                                            </div>
-                                                            <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
-                                                                <div 
-                                                                    className={`h-full rounded-full transition-all ${node.isActive ? "bg-indigo-500" : "bg-red-500"}`}
-                                                                    style={{ width: `${Math.min(100, (node.bytesUsed / node.bytesLimit) * 100)}%` }}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
 
                             {/* Bottom Actions */}
                             <div className="mt-6 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-4">
@@ -1201,30 +1084,21 @@ const Upload = () => {
                                         <span className="text-[10px] uppercase font-black tracking-widest">File Expiry and Management</span>
                                     </div>
 
-                                    {isLargeFile && (
-                                        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-start gap-3">
-                                            <AlertCircle size={16} className="mt-0.5 flex-shrink-0 animate-pulse" />
-                                            <div className="text-xs">
-                                                <p className="font-bold uppercase tracking-wider text-[9px] mb-0.5">Payload Protection Active</p>
-                                                <p className="text-gray-300 font-medium text-[11px] leading-relaxed">
-                                                    Files larger than 250 MB are restricted to a maximum 1-hour expiry and 1 download access for server capacity and cost conservation.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
+
 
                                     {/* Download / Access Limit */}
                                     <div className="space-y-1.5">
                                         <label className="text-[10px] text-gray-500 uppercase font-black tracking-wider block">Access Limit</label>
                                         <select
-                                            disabled={isLargeFile}
-                                            className={`neo-input py-3 text-sm w-full ${isLargeFile ? 'opacity-50 cursor-not-allowed bg-black/40' : ''}`}
+                                            className="neo-input py-3 text-sm w-full"
                                             value={maxDownloads}
                                             onChange={(e) => setMaxDownloads(Number(e.target.value))}
                                         >
                                             <option value={1}>1 Access</option>
                                             <option value={3}>3 Accesses</option>
+                                            <option value={5}>5 Accesses</option>
                                             <option value={10}>10 Accesses</option>
+                                            <option value={15}>15 Accesses</option>
                                         </select>
                                     </div>
 
@@ -1237,11 +1111,10 @@ const Upload = () => {
                                             { label: 'Sec', state: expirySeconds, set: setExpirySeconds },
                                         ].map((item) => (
                                             <div key={item.label} className="group relative">
-                                                <div className={`flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-white/5 border border-white/5 group-focus-within:border-emerald-500/50 transition-all ${isLargeFile ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                                                <div className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-white/5 border border-white/5 group-focus-within:border-emerald-500/50 transition-all">
                                                     <input
                                                         type="number"
-                                                        disabled={isLargeFile}
-                                                        className={`bg-transparent border-none text-white text-lg font-bold text-center w-full focus:outline-none placeholder-gray-700 ${isLargeFile ? 'cursor-not-allowed text-gray-500' : ''}`}
+                                                        className="bg-transparent border-none text-white text-lg font-bold text-center w-full focus:outline-none placeholder-gray-700"
                                                         value={item.state}
                                                         onChange={(e) => item.set(Number(e.target.value))}
                                                         min="0"

@@ -36,9 +36,9 @@ import { sendOtpEmail } from './email.js';
 // ============================================================
 // Expired-PIN cache survives cold starts for DDoS protection (best-effort)
 const memoryExpiredPins = new Set();
-const MAX_EXPIRY_SECONDS = 7 * 24 * 60 * 60;
-const MAX_DOWNLOADS = 10;
-const MAX_EMAIL_RECIPIENTS = 3;
+const MAX_EXPIRY_SECONDS = 15 * 24 * 60 * 60;
+const MAX_DOWNLOADS = 15;
+const MAX_EMAIL_RECIPIENTS = 10;
 
 // Validation patterns
 const PIN_REGEX = /^\d{4,12}$/;
@@ -139,11 +139,11 @@ async function handleRequestUpload(request, env) {
 
   // ── Global Daily Caps Verification ──
   const dailyStats = await getDailyStats(env.DB);
-  if (dailyStats.global_uploads >= 300) {
-    return jsonError('Daily global upload count limit (300) reached. Please try again tomorrow.', 429);
+  if (dailyStats.global_uploads >= 10000) {
+    return jsonError('Daily global upload count limit reached. Please try again tomorrow.', 429);
   }
-  if (dailyStats.global_upload_bytes + fileSize > 6 * 1024 * 1024 * 1024) {
-    return jsonError('Daily global upload bandwidth limit (6 GB) reached. Please try again tomorrow.', 429);
+  if (dailyStats.global_upload_bytes + fileSize > 50 * 1024 * 1024 * 1024) {
+    return jsonError('Daily global upload bandwidth limit (50 GB) reached. Please try again tomorrow.', 429);
   }
 
   const safeExpirySeconds = clampNumber(expirySeconds, 60, MAX_EXPIRY_SECONDS, 600);
@@ -151,21 +151,21 @@ async function handleRequestUpload(request, env) {
   const safeOtpLength = clampNumber(otpLength, 4, 12, 6);
   const safeOtpType = otpType === 'alphanumeric' ? 'alphanumeric' : 'numeric';
 
-  // ── IP Rate Limits: Uploads/IP/hour: 2, Uploads/IP/day: 5 ──
+  // ── IP Anti-Abuse Limits (generous for normal users, blocks bots/DDoS) ──
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
   
-  const allowedHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload_hour', 2);
-  if (!allowedHour) return jsonError('Uploads are limited to 2 files per hour per IP to prevent resource abuse.', 429);
-  const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'upload_day', 5);
-  if (!allowedDay) return jsonError('Uploads are limited to 5 files per day per IP to prevent resource abuse.', 429);
+  const allowedHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload_hour', 50);
+  if (!allowedHour) return jsonError('Unusual upload activity detected from your IP. Please try again later.', 429);
+  const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'upload_day', 200);
+  if (!allowedDay) return jsonError('Daily upload limit reached from your IP. Please try again tomorrow.', 429);
 
   // ── Email Protections & Limits ──
   if (modes.includes('email')) {
-    if (dailyStats.global_emails_sent >= 240) {
+    if (dailyStats.global_emails_sent >= 295) {
       return jsonError('Daily email delivery limit reached for this server. Please use PIN or QR code mode instead.', 429);
     }
-    if (dailyStats.global_emails_sent + recipientEmails.length > 260) {
+    if (dailyStats.global_emails_sent + recipientEmails.length > 305) {
       return jsonError('Sending these emails would exceed the daily server limits. Please use PIN or QR code mode.', 429);
     }
 
@@ -178,11 +178,11 @@ async function handleRequestUpload(request, env) {
       return jsonError('Turnstile verification failed. Please try again.', 401);
     }
 
-    // Email uploads/IP/hour: 1, Email uploads/IP/day: 3
-    const allowedEmailHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'email_upload_hour', 1);
-    if (!allowedEmailHour) return jsonError('Email delivery is limited to 1 upload per hour per IP.', 429);
-    const allowedEmailDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'email_upload_day', 3);
-    if (!allowedEmailDay) return jsonError('Email delivery is limited to 3 uploads per day per IP.', 429);
+    // Email uploads/IP/hour: 3, Email uploads/IP/day: 10
+    const allowedEmailHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'email_upload_hour', 3);
+    if (!allowedEmailHour) return jsonError('Email delivery is limited to 3 uploads per hour per IP.', 429);
+    const allowedEmailDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'email_upload_day', 10);
+    if (!allowedEmailDay) return jsonError('Email delivery is limited to 10 uploads per day per IP.', 429);
 
     if (recipientEmails.length > MAX_EMAIL_RECIPIENTS) {
       return jsonError(`Free tier allows up to ${MAX_EMAIL_RECIPIENTS} recipients per upload.`, 400);
@@ -218,23 +218,9 @@ async function handleRequestUpload(request, env) {
         return jsonError('Turnstile verification failed for large file upload. Please complete the captcha.', 401);
       }
 
-      // Large file limits
-      if (modes.includes('email')) {
-        return jsonError('Email delivery is disabled for large files (files > 250 MB). Please use PIN or QR code mode.', 400);
-      }
-      if (safeExpirySeconds > 3600) {
-        return jsonError('Large files are limited to a maximum expiry of 1 hour.', 400);
-      }
-      if (safeMaxDownloads > 1) {
-        return jsonError('Large files are limited to 1 download maximum.', 400);
-      }
-      if (dailyStats.large_uploads >= 8) {
-        return jsonError('Global daily limit of 8 large file uploads reached. Please try again tomorrow.', 429);
-      }
-
-      // Large uploads per IP per day: 1
-      const allowedLargeDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'large_upload_day', 1);
-      if (!allowedLargeDay) return jsonError('Large file uploads are limited to 1 per day per IP.', 429);
+      // Large file anti-abuse: 10 per IP per day
+      const allowedLargeDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'large_upload_day', 10);
+      if (!allowedLargeDay) return jsonError('Large file uploads are limited to 10 per day per IP.', 429);
     } else {
       // Small file upload Turnstile verification (if token was sent)
       if (turnstileToken) {
