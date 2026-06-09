@@ -127,6 +127,7 @@ async function handleRequestUpload(request, env) {
     // For text uploads, the encrypted text is sent here:
     encryptedText = null,
     turnstileToken = null, // Cloudflare Turnstile token from client
+    customPin = null,
   } = body;
 
   if (!iv || !salt) return jsonError('Missing required fields: iv, salt', 400);
@@ -254,7 +255,7 @@ async function handleRequestUpload(request, env) {
 
   // ── Generate IDs and tokens ──
   const file_id      = generateUUID();
-  const pin          = generatePin();
+  const pin          = customPin || generatePin();
   const deleteToken  = generateDeleteToken();
   const confirmToken = generateUUID();
   const expires_at   = calculateExpiry(isLargeFile ? Math.min(safeExpirySeconds, 3600) : safeExpirySeconds);

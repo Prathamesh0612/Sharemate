@@ -119,7 +119,7 @@ export async function cfUploadText({
   if (!text || !text.trim()) throw new Error('No text content provided.');
 
   onProgress(10, 'Generating encryption key...');
-  const password = generateRandomPassword();
+  const password = generatePinForEncryption();
   const salt     = crypto.getRandomValues(new Uint8Array(16));
   const iv       = crypto.getRandomValues(new Uint8Array(12));
   const aesKey   = await deriveKey(password, salt);
@@ -137,7 +137,7 @@ export async function cfUploadText({
     encryptedText, ivB64, saltB64,
     deliveryMode, recipientEmails, expirySeconds, maxDownloads,
     viewOption, blockScreenshots, watermark, otpLength, otpType,
-    password,
+    password, customPin: password,
   });
 
   onProgress(100, 'Done!');
@@ -151,7 +151,7 @@ async function requestAndSaveText({
   encryptedText, ivB64, saltB64,
   deliveryMode, recipientEmails, expirySeconds, maxDownloads,
   viewOption, blockScreenshots, watermark, otpLength, otpType,
-  password,
+  password, customPin,
 }) {
   const res = await cfFetch('/api/request-upload', {
     method: 'POST',
@@ -165,6 +165,7 @@ async function requestAndSaveText({
       deliveryMode, recipientEmails,
       otpLength, otpType,
       decryptionKey: password,
+      customPin,
     }),
   });
 
@@ -189,7 +190,7 @@ async function uploadSingleFile(file, opts, onProgress) {
 
   // STEP 1: Generate encryption key
   onProgress(5, 'Generating encryption key...');
-  const password = generateRandomPassword();
+  const password = generatePinForEncryption();
   const salt     = crypto.getRandomValues(new Uint8Array(16));
   const iv       = crypto.getRandomValues(new Uint8Array(12));
   const aesKey   = await deriveKey(password, salt);
@@ -220,6 +221,7 @@ async function uploadSingleFile(file, opts, onProgress) {
       deliveryMode, recipientEmails,
       otpLength, otpType,
       turnstileToken,
+      customPin: password,
     }),
   });
 
@@ -452,9 +454,9 @@ export function buildShareUrl(pin, key, mode = '', file_id = '') {
 // WEB CRYPTO API HELPERS (built into all modern browsers)
 // ============================================================
 
-function generateRandomPassword() {
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  return arrayBufferToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+// ── Utility: Generate an 8-digit PIN for encryption ──────────────────────────
+export function generatePinForEncryption() {
+  return Math.floor(10000000 + Math.random() * 90000000).toString();
 }
 
 async function deriveKey(password, salt) {

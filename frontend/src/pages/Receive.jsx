@@ -385,7 +385,8 @@ const Receive = () => {
 
     const triggerOtpBypassAuto = async (pinVal, emailVal, tokenVal) => {
         setLoading(true); setError('');
-        const keyFromHash = getKeyFromUrlHash() || '';
+        const fallbackPin = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
+        const keyFromHash = getKeyFromUrlHash() || pinVal;
         try {
             const result = await cfValidateOtp(pinVal, emailVal.trim(), null, keyFromHash, (percent, stage) => {
                 setSuccessMsg(`Status: ${stage} (${percent}%)`);
@@ -461,7 +462,7 @@ const Receive = () => {
 
     const handlePinReceiveAuto = async (pinVal) => {
         setLoading(true); setError('');
-        const keyFromHash = getKeyFromUrlHash() || '';
+        const keyFromHash = getKeyFromUrlHash() || pinVal;
         try {
             const result = await cfReceive(pinVal, keyFromHash, (percent, stage) => {
                 setSuccessMsg(`Status: ${stage} (${percent}%)`);
@@ -518,8 +519,8 @@ const Receive = () => {
 
         setLoading(true); setError('');
         
-        const keyFromHash = getKeyFromUrlHash() || '';
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
+        const keyFromHash = getKeyFromUrlHash() || pinVal;
         if (!pinVal) {
             setError('Invalid link. Missing file identifier parameter.');
             setLoading(false);
@@ -603,7 +604,7 @@ const Receive = () => {
             return;
         }
 
-        const keyFromHash = getKeyFromUrlHash() || '';
+        const keyFromHash = getKeyFromUrlHash() || pinVal;
         const idParam = searchParams.get('id') ? `id=${searchParams.get('id')}` : `pin=${pinVal}`;
         const shareUrl = `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}`;
 
