@@ -17,36 +17,7 @@ const stats = [
     { value: '0', label: 'Accounts Needed' },
 ];
 
-// 300×250 medium rectangle — best eCPM, most clicked format
-const HomeBannerAd = () => {
-    const ref = useRef(null);
-    const [isMobile, setIsMobile] = useState(() => window.innerWidth < 728);
-    useEffect(() => {
-        const check = () => setIsMobile(window.innerWidth < 728);
-        window.addEventListener('resize', check);
-        return () => window.removeEventListener('resize', check);
-    }, []);
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        // Mobile: 300x250, Desktop: 728x90 leaderboard
-        const key = isMobile ? '609c4d8886a6f68f948b3b7654f912b6' : '77f620804e116330b36cf7d1829e4bc7';
-        const w = isMobile ? 300 : 728; const h = isMobile ? 250 : 90;
-        el.innerHTML = '';
-        window.atOptions = { key, format: 'iframe', height: h, width: w, params: {} };
-        const s = document.createElement('script');
-        s.src = `https://www.highperformanceformat.com/${key}/invoke.js`;
-        el.appendChild(s);
-        return () => { el.innerHTML = ''; delete window.atOptions; };
-    }, [isMobile]);
-    const w = isMobile ? 300 : 728; const h = isMobile ? 250 : 90;
-    return (
-        <div className="flex justify-center items-center my-8">
-            <div ref={ref} className="overflow-hidden rounded-2xl opacity-90 hover:opacity-100 transition-opacity"
-                style={{ width: w, height: h, minWidth: w, minHeight: h }} />
-        </div>
-    );
-};
+
 
 const Home = () => {
     const navigate = useNavigate();
@@ -182,8 +153,7 @@ const Home = () => {
                     ))}
                 </motion.div>
 
-                {/* Responsive Banner Ad — between stats and features */}
-                <HomeBannerAd />
+
 
                 {/* Features section */}
                 <section className="w-full max-w-5xl mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6" aria-label="Key Features">

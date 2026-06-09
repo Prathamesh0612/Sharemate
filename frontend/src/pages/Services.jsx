@@ -2,36 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 
-// Services page ad — 300x250 rectangle (mobile) / 728x90 leaderboard (desktop)
-const ServicesAdSlot = () => {
-    const ref = useRef(null);
-    const [isMobile, setIsMobile] = useState(() => window.innerWidth < 728);
-    useEffect(() => {
-        const check = () => setIsMobile(window.innerWidth < 728);
-        window.addEventListener('resize', check);
-        return () => window.removeEventListener('resize', check);
-    }, []);
-    useEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        el.innerHTML = '';
-        const key = isMobile ? '609c4d8886a6f68f948b3b7654f912b6' : '77f620804e116330b36cf7d1829e4bc7';
-        const w = isMobile ? 300 : 728; const h = isMobile ? 250 : 90;
-        window.atOptions = { key, format: 'iframe', height: h, width: w, params: {} };
-        const s = document.createElement('script');
-        s.src = `https://www.highperformanceformat.com/${key}/invoke.js`;
-        el.appendChild(s);
-        return () => { el.innerHTML = ''; delete window.atOptions; };
-    }, [isMobile]);
-    const w = isMobile ? 300 : 728; const h = isMobile ? 250 : 90;
-    return (
-        <div className="flex justify-center items-center py-6">
-            <div ref={ref} style={{ width: w, height: h, minWidth: w, minHeight: h }}
-                className="overflow-hidden rounded-2xl opacity-90 hover:opacity-100 transition-opacity" />
-        </div>
-    );
-};
-
 
 const Services = () => {
     const fadeInUp = {
@@ -89,8 +59,7 @@ const Services = () => {
                 </div>
             </motion.section>
 
-            {/* Ad between Core Features and Advanced */}
-            <ServicesAdSlot />
+
 
             {/* Advanced Section */}
             <motion.section className="py-16 mt-8" {...fadeInUp}>
@@ -122,8 +91,7 @@ const Services = () => {
                 </div>
             </motion.section>
 
-            {/* Ad before CTA */}
-            <ServicesAdSlot />
+
 
             {/* CTA Section */}
             <motion.section className="text-center py-16" {...fadeInUp}>
