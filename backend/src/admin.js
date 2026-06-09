@@ -9,7 +9,7 @@
  * Just open this URL and fill in the form!
  */
 
-import { getAllNodes, getFileStats, addNode, logAdminAction, addIpRule, deleteIpRule, getAllIpRules } from './db.js';
+import { getAllNodes, getFileStats, addNode, logAdminAction, addIpRule, deleteIpRule, getAllIpRules, clearRateLimitsByHash, getActiveRateLimits } from './db.js';
 import { formatBytes, hashIp } from './crypto-utils.js';
 
 /**
@@ -80,6 +80,11 @@ export async function handleAdmin(request, env) {
     return await handleDeleteIpRule(request, env, secret);
   }
 
+  // POST /api/admin/clear-rate-limits — Reset IP limits and lift bans
+  if (request.method === 'POST' && (path === '/api/admin/clear-rate-limits' || path === '/admin/clear-rate-limits' || path === '/admin/clear-rate-limits/')) {
+    return await handleClearRateLimits(request, env, secret);
+  }
+
   return new Response(JSON.stringify({ error: 'Admin route not found.' }), {
     status: 404,
     headers: { 'Content-Type': 'application/json' },
@@ -90,10 +95,11 @@ export async function handleAdmin(request, env) {
  * Returns a beautiful HTML status dashboard showing all storage nodes.
  */
 async function handleStatusPage(request, env, secret) {
-  const [nodes, stats, ipRules] = await Promise.all([
+  const [nodes, stats, ipRules, activeLimits] = await Promise.all([
     getAllNodes(env.DB),
     getFileStats(env.DB),
     getAllIpRules(env.DB).catch(() => []),
+    getActiveRateLimits(env.DB).catch(() => []),
   ]);
 
   const totalStorage = nodes.reduce((sum, n) => sum + n.bytes_limit, 0);
@@ -140,6 +146,40 @@ async function handleStatusPage(request, env, secret) {
   const ipRuleRowsHtml = ipRuleRows || `
     <tr>
       <td colspan="6" style="padding: 24px; text-align: center; color: #8b949e;">No IP Firewall Rules defined.</td>
+    </tr>
+  `;
+
+  const currentHour = new Date().toISOString().slice(0, 13);
+  const limitRows = activeLimits.map(row => {
+    const isBan = row.action === 'wrong_pin' && row.count >= 8;
+    const isCurrentHour = row.hour_bucket === currentHour;
+    
+    let statusBadge = '';
+    if (isBan) {
+      statusBadge = `<span style="padding: 4px 10px; border-radius: 20px; font-size: 11px; background: #4a1f1f; color: #f85149; font-weight: bold;">🚫 BANNED (1hr)</span>`;
+    } else if (row.count >= 50) {
+      statusBadge = `<span style="padding: 4px 10px; border-radius: 20px; font-size: 11px; background: #4a3e1f; color: #e3b341; font-weight: bold;">⚠️ Rate Alert</span>`;
+    } else {
+      statusBadge = `<span style="padding: 4px 10px; border-radius: 20px; font-size: 11px; background: #1f334a; color: #58a6ff;">Active Tracker</span>`;
+    }
+
+    return `
+      <tr style="border-bottom: 1px solid #333; opacity: ${isCurrentHour ? 1 : 0.6};">
+        <td style="padding: 12px; font-family: monospace; font-size: 13px; color: #c9d1d9;">${escapeHtml(row.ip_hash.slice(0, 16))}...</td>
+        <td style="padding: 12px; font-family: monospace; color: #8b949e;">${escapeHtml(row.action)}</td>
+        <td style="padding: 12px; font-family: monospace; font-size: 12px; color: #8b949e;">${escapeHtml(row.hour_bucket)}</td>
+        <td style="padding: 12px; font-weight: bold; color: #58a6ff;">${row.count}</td>
+        <td style="padding: 12px;">${statusBadge}</td>
+        <td style="padding: 12px;">
+          <button onclick="clearRateLimits('${escapeHtml(row.ip_hash)}')" style="background: #21262d; border: 1px solid #30363d; padding: 6px 12px; font-size: 11px; border-radius: 6px; color: #c9d1d9; cursor: pointer;">Reset Limit</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  const limitRowsHtml = limitRows || `
+    <tr>
+      <td colspan="6" style="padding: 24px; text-align: center; color: #8b949e;">No active rate limit logs or bans detected today.</td>
     </tr>
   `;
 
@@ -297,6 +337,35 @@ async function handleStatusPage(request, env, secret) {
     <div class="success" id="ipSuccessMsg">✅ Firewall rule added successfully! Refreshing...</div>
   </div>
 
+  <p class="section-title">⚡ Active Rate Limits &amp; Bans</p>
+  <table>
+    <thead>
+      <tr>
+        <th>IP Hash (Anonymized)</th>
+        <th>Action Type</th>
+        <th>Time Bucket</th>
+        <th>Request Count</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${limitRowsHtml}
+    </tbody>
+  </table>
+
+  <p class="section-title">🔓 Quick Unban IP / Reset Limits</p>
+  <div class="add-form">
+    <div style="display: flex; gap: 16px; align-items: flex-end;">
+      <div style="flex: 1;">
+        <label>Plain IP Address to Unban</label>
+        <input type="text" id="unbanIpAddress" placeholder="e.g. 198.51.100.42 or your own IP" />
+      </div>
+      <button onclick="quickUnbanIp()" style="height: 42px; background: #238636;">Reset Limits &amp; Unban</button>
+    </div>
+    <div class="success" id="unbanSuccessMsg">✅ IP limits reset and ban lifted successfully! Refreshing...</div>
+  </div>
+
   <script>
     const ADMIN_TOKEN = sessionStorage.getItem('admin_secret') || '';
     
@@ -398,6 +467,59 @@ async function handleStatusPage(request, env, secret) {
         const json = await res.json();
         if (json.success) {
           window.location.reload();
+        } else {
+          alert('Error: ' + json.error);
+        }
+      } catch (err) {
+        alert('Network error: ' + err.message);
+      }
+    }
+
+    async function clearRateLimits(ipHash) {
+      if (!confirm('Are you sure you want to clear rate limits and unban this IP hash?')) return;
+
+      try {
+        const adminBase = getAdminBase();
+        const res = await fetch(adminBase + '/clear-rate-limits', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + ADMIN_TOKEN,
+          },
+          body: JSON.stringify({ ip_hash: ipHash }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          window.location.reload();
+        } else {
+          alert('Error: ' + json.error);
+        }
+      } catch (err) {
+        alert('Network error: ' + err.message);
+      }
+    }
+
+    async function quickUnbanIp() {
+      const ip = document.getElementById('unbanIpAddress').value.trim();
+      if (!ip) {
+        alert('Please enter an IP address!');
+        return;
+      }
+
+      try {
+        const adminBase = getAdminBase();
+        const res = await fetch(adminBase + '/clear-rate-limits', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + ADMIN_TOKEN,
+          },
+          body: JSON.stringify({ ip_address: ip }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          document.getElementById('unbanSuccessMsg').style.display = 'block';
+          setTimeout(() => window.location.reload(), 1000);
         } else {
           alert('Error: ' + json.error);
         }
@@ -533,6 +655,50 @@ async function handleDeleteIpRule(request, env, adminSecret) {
   } catch (err) {
     console.error('Admin delete-ip-rule error:', err);
     return jsonError('Failed to delete firewall rule.', 500);
+  }
+}
+
+/**
+ * Handles POST /api/admin/clear-rate-limits — Unbans and resets rate limits for an IP
+ */
+async function handleClearRateLimits(request, env, adminSecret) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonError('Invalid JSON body', 400);
+  }
+
+  const { ip_address, ip_hash } = body;
+
+  if (!ip_address && !ip_hash) {
+    return jsonError('Either ip_address or ip_hash is required.', 400);
+  }
+
+  try {
+    let targetHash = ip_hash;
+    let identifier = ip_hash ? `Hash: ${ip_hash.slice(0, 12)}...` : ip_address;
+
+    if (ip_address) {
+      targetHash = await hashIp(ip_address.trim(), env.RATE_LIMIT_SALT);
+    }
+
+    await clearRateLimitsByHash(env.DB, targetHash);
+
+    // Audit log
+    const adminIp = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
+    await logAdminAction(env.DB, {
+      action: 'unban_ip',
+      details: `Cleared rate limits & bans for IP "${identifier}"`,
+      ip_address: adminIp,
+    });
+
+    return new Response(JSON.stringify({ success: true, message: `Bans and rate limits cleared successfully!` }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    console.error('Clear rate limits error:', err);
+    return jsonError('Failed to clear rate limits.', 500);
   }
 }
 

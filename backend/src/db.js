@@ -609,3 +609,26 @@ export async function getAllIpRules(db) {
     return [];
   }
 }
+
+export async function clearRateLimitsByHash(db, ipHash) {
+  await db.prepare(`DELETE FROM rate_limits WHERE ip_hash = ?`).bind(ipHash).run();
+  await db.prepare(`DELETE FROM otp_attempts WHERE ip_hash = ?`).bind(ipHash).run();
+}
+
+export async function getActiveRateLimits(db) {
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  try {
+    return (await db
+      .prepare(`
+        SELECT ip_hash, action, hour_bucket, count
+        FROM rate_limits
+        WHERE hour_bucket LIKE ?
+        ORDER BY count DESC
+        LIMIT 50
+      `)
+      .bind(`${todayPrefix}%`)
+      .all()).results;
+  } catch (err) {
+    return [];
+  }
+}
