@@ -7,8 +7,7 @@ import {
     Eye, EyeOff, Plus, Lock
 } from 'lucide-react';
 import { cfUpload, cfUploadText, cfDeleteUpload, cfGetLimits } from '../cf-api';
-import AdGate from '../components/AdGate';
-import AdsterraBanner from '../components/AdsterraBanner';
+
 
 const formatBytes = (bytes, decimals = 2) => {
     if (bytes === 0) return '0 Bytes';
@@ -67,9 +66,6 @@ const Upload = () => {
     const [showText, setShowText] = useState(true);
     const [emailWithQr, setEmailWithQr] = useState(false);
     const [emailWithPin, setEmailWithPin] = useState(false);
-
-    // Ad-Gate (Ad-Wall) states
-    const [adGateOpen, setAdGateOpen] = useState(false);
 
     // Daily limits & Turnstile states
     const [limits, setLimits] = useState(null);
@@ -246,8 +242,7 @@ const Upload = () => {
         setEmails(emails.filter(e => e !== emailToRemove));
     };
 
-    const handleUpload = async (force = false) => {
-        const isForced = force === true;
+    const handleUpload = async () => {
         // Validation
         if (uploadType === 'file' && files.length === 0) {
             setError('Please select at least one file.');
@@ -255,12 +250,6 @@ const Upload = () => {
         }
         if (uploadType === 'text' && !textData.trim()) {
             setError('Please enter some text.');
-            return;
-        }
-
-        // Trigger Ad-Gate (Ad-Wall) first if not forced strictly
-        if (!isForced && !successData) {
-            setAdGateOpen(true);
             return;
         }
 
@@ -495,16 +484,6 @@ const Upload = () => {
                         </div>
                     )}
 
-
-                    {/* 300×250 Rectangle — user idle after upload, highest CTR placement */}
-                    <div className="flex justify-center my-4">
-                        <AdsterraBanner
-                            adKey="609c4d8886a6f68f948b3b7654f912b6"
-                            width={300}
-                            height={250}
-                            scriptSrc="https://www.highperformanceformat.com/609c4d8886a6f68f948b3b7654f912b6/invoke.js"
-                        />
-                    </div>
 
                     <div className="flex gap-3">
                         <button
@@ -1406,16 +1385,6 @@ const Upload = () => {
                     </div>
                 )}
             </div>
-            {adGateOpen && <AdGate
-                open={adGateOpen}
-                description="To secure your encrypted upload tunnel, please wait for verification to complete."
-                actionLabel="Unlock & Upload Files"
-                onComplete={() => {
-                    console.log("AdGate onComplete triggered in Upload.jsx");
-                    setAdGateOpen(false);
-                    handleUpload(true);
-                }}
-            />}
         </div>
     );
 };

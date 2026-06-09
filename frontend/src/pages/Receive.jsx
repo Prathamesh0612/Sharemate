@@ -6,15 +6,14 @@ import {
 } from 'lucide-react';
 
 import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits } from '../cf-api';
-import AdGate from '../components/AdGate';
-import AdsterraBanner from '../components/AdsterraBanner';
+
+
 
 
 const tabs = [
     { id: 'email',    icon: <Mail size={15} />,  label: 'Email'    },
     { id: 'pin',      icon: <Hash size={15} />,  label: 'PIN'      },
     { id: 'telegram', icon: <Send size={15} />,  label: 'Telegram' },
-    { id: 'connect',  icon: <Plug size={15} />,  label: 'Connect'  },
 ];
 
 const CONNECT_PIN_LENGTH = 6;
@@ -289,12 +288,8 @@ const Receive = () => {
     const [turnstileWidgetId, setTurnstileWidgetId] = useState(null);
     const turnstileRef = useRef(null);
 
-    // ── Connect tab ──
-    const [connectPin, setConnectPin] = useState('');
-
     // Ad-Gate (Ad-Wall) states
-    const [adGateOpen, setAdGateOpen] = useState(false);
-    const [adGateAction, setAdGateAction] = useState(''); // 'validate' | 'pin'
+
 
     useEffect(() => {
         cfGetLimits().then(setLimits).catch(() => {});
@@ -510,13 +505,6 @@ const Receive = () => {
         if (!senderEmail.trim()) { setError("Please enter the sender's email."); return; }
         if (!otp.trim()) { setError('Please enter the OTP.'); return; }
 
-        // Trigger Ad-Gate (Ad-Wall) first if not forced strictly
-        if (!isForced && !isValidated) {
-            setAdGateAction('validate');
-            setAdGateOpen(true);
-            return;
-        }
-
         setLoading(true); setError('');
         
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
@@ -622,16 +610,8 @@ const Receive = () => {
         }
     };
 
-    const handlePinReceive = async (force = false) => {
-        const isForced = force === true;
+    const handlePinReceive = async () => {
         if (!pinCode.trim()) { setError('Please enter the PIN code.'); return; }
-        
-        // Trigger Ad-Gate (Ad-Wall) first if not forced strictly
-        if (!isForced && !isValidated) {
-            setAdGateAction('pin');
-            setAdGateOpen(true);
-            return;
-        }
 
         await handlePinReceiveAuto(pinCode.trim());
     };
@@ -905,16 +885,7 @@ const Receive = () => {
                                             <p className={`text-xs ${resendMsg.includes('success') ? 'text-emerald-400' : 'text-amber-400'}`}>{resendMsg}</p>
                                         )}
                                         {files.length > 0 && renderFileList('indigo')}
-                                        {files.length > 0 && (
-                                            <div className="flex justify-center mt-4">
-                                                <AdsterraBanner
-                                                    adKey="609c4d8886a6f68f948b3b7654f912b6"
-                                                    width={300}
-                                                    height={250}
-                                                    scriptSrc="https://www.highperformanceformat.com/609c4d8886a6f68f948b3b7654f912b6/invoke.js"
-                                                />
-                                            </div>
-                                        )}
+
                                         {!isValidated && files.length === 0 && (
                                             <button
                                                 disabled className="w-full py-3.5 rounded-2xl text-sm font-medium bg-white/5 text-gray-600 cursor-not-allowed">
@@ -964,54 +935,12 @@ const Receive = () => {
                                         {isValidated && files.length > 0 && renderFileList('emerald')}
                                     </div>
                                 )}
-
-                                {/* ── CONNECT TAB ── */}
-                                {activeTab === 'connect' && (
-                                    <div className="space-y-4">
-                                        <div className="glass rounded-2xl p-4 text-center space-y-1">
-                                            <Plug className="w-8 h-8 text-rose-400 mx-auto mb-1" />
-                                            <p className="text-sm font-semibold text-white">Join a Live Session</p>
-                                            <p className="text-xs text-gray-400">Enter the room PIN shared by the host to join instantly.</p>
-                                        </div>
-                                        <input
-                                            type="text" inputMode="numeric" maxLength={CONNECT_PIN_LENGTH}
-                                            placeholder="• • • • •"
-                                            className="neo-input text-center text-3xl font-black tracking-[0.5em] w-full"
-                                            value={connectPin}
-                                            onChange={(e) => setConnectPin(e.target.value.replace(/\D/g, '').slice(0, CONNECT_PIN_LENGTH))}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' && connectPin.length === CONNECT_PIN_LENGTH) navigate(`/connect?pin=${connectPin}`);
-                                            }}
-                                            autoFocus
-                                        />
-                                        <button
-                                            onClick={() => navigate(`/connect?pin=${connectPin}`)}
-                                            disabled={connectPin.length !== CONNECT_PIN_LENGTH}
-                                            className="btn-primary w-full flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-                                        >
-                                            <Plug size={15} />
-                                            Join Session Now
-                                        </button>
-                                    </div>
                                 )}
                         </div>
                     </div>
                 </div>
             </div>
-            {adGateOpen && <AdGate
-                open={adGateOpen}
-                description="To verify your identity and unlock your end-to-end encrypted files, please wait for verification to complete."
-                actionLabel="Unlock & Get Files"
-                onComplete={() => {
-                    console.log("AdGate onComplete triggered in Receive.jsx with action:", adGateAction);
-                    setAdGateOpen(false);
-                    if (adGateAction === 'validate') {
-                        handleValidate(true);
-                    } else {
-                        handlePinReceive(true);
-                    }
-                }}
-            />}
+
         </>
     );
 };
