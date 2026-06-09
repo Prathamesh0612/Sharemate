@@ -46,8 +46,10 @@ export async function handleAdmin(request, env) {
 
   const isAuthenticated = secret && secret === env.ADMIN_SECRET;
 
+  const isAdminStatusPath = path === '/api/admin/status' || path === '/admin' || path === '/admin/' || path === '/admin/status';
+
   // Serve login page if unauthenticated and viewing the status page
-  if (request.method === 'GET' && path === '/api/admin/status' && !isAuthenticated) {
+  if (request.method === 'GET' && isAdminStatusPath && !isAuthenticated) {
     return new Response(getLoginHtml(), { headers: { 'Content-Type': 'text/html' } });
   }
 
@@ -59,12 +61,12 @@ export async function handleAdmin(request, env) {
   }
 
   // GET /api/admin/status — Show all nodes and file stats as a beautiful HTML page
-  if (request.method === 'GET' && path === '/api/admin/status') {
+  if (request.method === 'GET' && isAdminStatusPath) {
     return await handleStatusPage(request, env, secret);
   }
 
   // POST /api/admin/add-node — Add a new Cloudflare R2 account
-  if (request.method === 'POST' && path === '/api/admin/add-node') {
+  if (request.method === 'POST' && (path === '/api/admin/add-node' || path === '/admin/add-node' || path === '/admin/add-node/')) {
     return await handleAddNode(request, env, secret);
   }
 
@@ -248,7 +250,11 @@ async function handleStatusPage(request, env, secret) {
       }
 
       try {
-        const res = await fetch('/api/admin/add-node', {
+        const basePath = window.location.pathname.endsWith('/') 
+          ? window.location.pathname.slice(0, -1) 
+          : window.location.pathname;
+        const adminBase = basePath.endsWith('/status') ? basePath.slice(0, -7) : basePath;
+        const res = await fetch(adminBase + '/add-node', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -369,7 +375,7 @@ function getLoginHtml() {
       errorMsg.style.display = 'none';
 
       try {
-        const response = await fetch('/api/admin/status', {
+        const response = await fetch(window.location.pathname, {
           headers: { 'Authorization': 'Bearer ' + secret }
         });
         if (response.ok) {

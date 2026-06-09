@@ -70,7 +70,7 @@ export default {
         const pin = path.split('/api/resolve-pin/')[1];
         return withCors(await handleResolvePin(pin, request, env, ctx), request, env);
       }
-      if (path.startsWith('/api/admin/')) return withCors(await handleAdmin(request, env), request, env);
+      if (path === '/admin' || path.startsWith('/admin/') || path.startsWith('/api/admin/')) return withCors(await handleAdmin(request, env), request, env);
       if (path === '/api/cron-cleanup' && request.method === 'POST') {
         const authHeader = request.headers.get('Authorization') || '';
         const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
