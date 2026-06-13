@@ -15,7 +15,8 @@ try {
     'FROM_EMAIL',
     'FRONTEND_URL',
     'OTP_SECRET',
-    'RATE_LIMIT_SALT'
+    'RATE_LIMIT_SALT',
+    'TURNSTILE_SECRET_KEY'
   ];
 
   for (const key of allowedKeys) {
