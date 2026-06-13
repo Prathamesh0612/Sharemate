@@ -142,10 +142,11 @@ const Upload = () => {
 
     // Explicitly render Turnstile widget when DOM node is ready
     useEffect(() => {
+        let localWidgetId = null;
         if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
             turnstileRef.current.innerHTML = '';
             try {
-                const wId = window.turnstile.render(turnstileRef.current, {
+                localWidgetId = window.turnstile.render(turnstileRef.current, {
                     sitekey: limits?.turnstileSiteKey || '1x00000000000000000000AA',
                     callback: (token) => {
                         setTurnstileToken(token);
@@ -157,11 +158,23 @@ const Upload = () => {
                         setTurnstileToken(null);
                     }
                 });
-                setTurnstileWidgetId(wId);
+                setTurnstileWidgetId(localWidgetId);
             } catch (e) {
                 console.error('Failed to render Turnstile widget:', e);
             }
         }
+
+        return () => {
+            if (localWidgetId && window.turnstile) {
+                try {
+                    window.turnstile.remove(localWidgetId);
+                } catch (e) {
+                    console.error('Failed to remove Turnstile widget:', e);
+                }
+                setTurnstileWidgetId(null);
+                setTurnstileToken(null);
+            }
+        };
     }, [turnstileLoaded, limits, requiresTurnstile]);
 
     // Update document title for SEO replacement

@@ -313,19 +313,32 @@ const Receive = () => {
     }, []);
 
     useEffect(() => {
-        if (activeTab !== 'email' || !turnstileLoaded || !window.turnstile || !turnstileRef.current || turnstileWidgetId) return;
+        if (activeTab !== 'email' || !turnstileLoaded || !window.turnstile || !turnstileRef.current) return;
+        let localWidgetId = null;
         try {
-            const widgetId = window.turnstile.render(turnstileRef.current, {
+            localWidgetId = window.turnstile.render(turnstileRef.current, {
                 sitekey: limits?.turnstileSiteKey || '1x00000000000000000000AA',
                 callback: (token) => setTurnstileToken(token),
                 'expired-callback': () => setTurnstileToken(null),
                 'error-callback': () => setTurnstileToken(null),
             });
-            setTurnstileWidgetId(widgetId);
+            setTurnstileWidgetId(localWidgetId);
         } catch (e) {
             console.error('Failed to render Turnstile widget:', e);
         }
-    }, [activeTab, turnstileLoaded, limits, turnstileWidgetId]);
+
+        return () => {
+            if (localWidgetId && window.turnstile) {
+                try {
+                    window.turnstile.remove(localWidgetId);
+                } catch (e) {
+                    console.error('Failed to remove Turnstile widget:', e);
+                }
+                setTurnstileWidgetId(null);
+                setTurnstileToken(null);
+            }
+        };
+    }, [activeTab, turnstileLoaded, limits]);
 
     // Unzip/Decryption Refs
     const decryptedBufferRef = useRef(null);
