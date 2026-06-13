@@ -58,6 +58,7 @@ export async function cfUpload({
   otpType = 'numeric',
   onProgress = () => {},
   pinLength = 8,
+  turnstileToken = null,
 }) {
   if (!files || files.length === 0) throw new Error('No files provided.');
 
@@ -80,7 +81,7 @@ export async function cfUpload({
   const result = await uploadSingleFile(fileToUpload, {
     deliveryMode, recipientEmails, expirySeconds, maxDownloads,
     viewOption, blockScreenshots, watermark, otpLength, otpType,
-    pinLength,
+    pinLength, turnstileToken,
   }, onProgress);
 
   return [result];
@@ -118,6 +119,7 @@ export async function cfUploadText({
   otpType = 'numeric',
   onProgress = () => {},
   pinLength = 8,
+  turnstileToken = null,
 }) {
   if (!text || !text.trim()) throw new Error('No text content provided.');
 
@@ -140,7 +142,7 @@ export async function cfUploadText({
     encryptedText, ivB64, saltB64,
     deliveryMode, recipientEmails, expirySeconds, maxDownloads,
     viewOption, blockScreenshots, watermark, otpLength, otpType,
-    password, customPin: password,
+    password, customPin: password, turnstileToken,
   });
 
   onProgress(100, 'Done!');
@@ -154,7 +156,7 @@ async function requestAndSaveText({
   encryptedText, ivB64, saltB64,
   deliveryMode, recipientEmails, expirySeconds, maxDownloads,
   viewOption, blockScreenshots, watermark, otpLength, otpType,
-  password, customPin,
+  password, customPin, turnstileToken,
 }) {
   const res = await cfFetch('/api/request-upload', {
     method: 'POST',
@@ -169,6 +171,7 @@ async function requestAndSaveText({
       otpLength, otpType,
       decryptionKey: password,
       customPin,
+      turnstileToken,
     }),
   });
 
@@ -335,10 +338,10 @@ export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = (
  * @param {string} shareUrl - The full share URL (for the email link)
  * @returns {Promise<{ success: boolean, message: string }>}
  */
-export async function cfResendOtp(pin, email, shareUrl) {
+export async function cfResendOtp(pin, email, shareUrl, turnstileToken = null) {
   return await cfFetch('/api/resend-otp', {
     method: 'POST',
-    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), shareUrl }),
+    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), shareUrl, turnstileToken }),
   });
 }
 
