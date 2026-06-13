@@ -194,11 +194,11 @@ async function handleRequestUpload(request, env) {
       return jsonError('Turnstile verification failed. Please try again.', 401);
     }
 
-    // Email uploads/IP/hour: 3, Email uploads/IP/day: 10
-    const allowedEmailHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'email_upload_hour', 3);
-    if (!allowedEmailHour) return jsonError('Email delivery is limited to 3 uploads per hour per IP.', 429);
-    const allowedEmailDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'email_upload_day', 10);
-    if (!allowedEmailDay) return jsonError('Email delivery is limited to 10 uploads per day per IP.', 429);
+    // Email uploads/IP/hour: 10, Email uploads/IP/day: 50
+    const allowedEmailHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'email_upload_hour', 10);
+    if (!allowedEmailHour) return jsonError('Email delivery is limited to 10 uploads per hour per IP.', 429);
+    const allowedEmailDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'email_upload_day', 50);
+    if (!allowedEmailDay) return jsonError('Email delivery is limited to 50 uploads per day per IP.', 429);
 
     if (recipientEmails.length > MAX_EMAIL_RECIPIENTS) {
       return jsonError(`Free tier allows up to ${MAX_EMAIL_RECIPIENTS} recipients per upload.`, 400);
