@@ -947,9 +947,9 @@ const Receive = () => {
                                         <div className="relative z-10">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">Your OTP</label>
                                             <input
-                                                type="text" maxLength="8" placeholder="• • • • • •"
+                                                type="text" maxLength="12" placeholder="• • • • • •"
                                                 className="neo-input text-center text-xl sm:text-2xl tracking-[0.5em] sm:tracking-[0.7em] font-bold"
-                                                value={otp} onChange={(e) => setOtp(e.target.value)}
+                                                value={otp} onChange={(e) => setOtp(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
                                                 onKeyDown={(e) => e.key === 'Enter' && handleValidate()} />
                                         </div>
 
