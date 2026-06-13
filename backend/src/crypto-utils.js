@@ -181,8 +181,9 @@ export function getCurrentHourBucket() {
 /**
  * Verifies the Cloudflare Turnstile token from the client.
  */
-export async function verifyTurnstileToken(token, secretKey, isDevelopment = false) {
-  if (!secretKey) return !!isDevelopment;
+export async function verifyTurnstileToken(token, secretKey, isDevelopment = false, isLocalhost = false) {
+  if (isDevelopment || isLocalhost) return true;
+  if (!secretKey) return false;
   if (!token) return false;
 
   try {

@@ -171,6 +171,9 @@ async function handleRequestUpload(request, env) {
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
   
+  const origin = request.headers.get('Origin') || '';
+  const isLocalhost = origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
+
   const allowedHour = await checkAndIncrementRateLimit(env.DB, ipHash, 'upload_hour', 50);
   if (!allowedHour) return jsonError('Unusual upload activity detected from your IP. Please try again later.', 429);
   const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'upload_day', 200);
@@ -189,7 +192,7 @@ async function handleRequestUpload(request, env) {
     if (!turnstileToken) {
       return jsonError('Turnstile verification is required for email delivery to prevent email spam.', 401);
     }
-    const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+    const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development', isLocalhost);
     if (!isHuman) {
       return jsonError('Turnstile verification failed. Please try again.', 401);
     }
@@ -229,7 +232,7 @@ async function handleRequestUpload(request, env) {
       if (!turnstileToken) {
         return jsonError('Turnstile verification is required for files larger than 250 MB.', 401);
       }
-      const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
+      const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development', isLocalhost);
       if (!isHuman) {
         return jsonError('Turnstile verification failed for large file upload. Please complete the captcha.', 401);
       }
@@ -237,12 +240,6 @@ async function handleRequestUpload(request, env) {
       // Large file anti-abuse: 10 per IP per day
       const allowedLargeDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'large_upload_day', 10);
       if (!allowedLargeDay) return jsonError('Large file uploads are limited to 10 per day per IP.', 429);
-    } else {
-      // Small file upload Turnstile verification (if token was sent)
-      if (turnstileToken) {
-        const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development');
-        if (!isHuman) return jsonError('Turnstile verification failed.', 401);
-      }
     }
   }
 
