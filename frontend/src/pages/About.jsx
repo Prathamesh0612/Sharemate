@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 
 
 const About = () => {
@@ -11,7 +12,9 @@ const About = () => {
     };
 
     React.useEffect(() => {
-        document.title = "About Us | ShareMate";
+        document.title = "How ShareMate Works – Secure Free File Sharing | ShareMate";
+        let metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc) metaDesc.setAttribute('content', 'Learn how ShareMate works: upload a file, enter an email, and your recipient downloads it with a secure OTP. No sign-up, no tracking, completely free.');
     }, []);
 
     return (
@@ -87,7 +90,19 @@ const About = () => {
                 </div>
             </motion.section>
 
-
+            {/* Internal links CTA */}
+            <motion.section className="text-center py-12" {...fadeInUp}>
+                <h2 className="text-xl font-bold mb-3" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Ready to Start Sharing?</h2>
+                <p className="text-gray-400 mb-6 text-sm">It takes less than a minute — no account required.</p>
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                    <Link to="/upload" className="btn-primary inline-flex items-center justify-center px-6 py-3 text-sm font-bold rounded-2xl">
+                        Send a File Now
+                    </Link>
+                    <Link to="/services" className="text-sm text-[#60a5fa] hover:underline underline-offset-4">
+                        Explore all features →
+                    </Link>
+                </div>
+            </motion.section>
         </div>
     );
 };

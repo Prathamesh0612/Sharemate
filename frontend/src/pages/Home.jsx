@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Upload, Download, Shield, Zap, Lock, Users } from 'lucide-react';
+import { Upload, Download, Shield, Zap, Lock, Users, ChevronDown, ChevronUp } from 'lucide-react';
 
 const badges = [
     { icon: <Shield size={14} />, label: 'End-to-End Secure' },
@@ -23,7 +23,10 @@ const Home = () => {
     const navigate = useNavigate();
 
     React.useEffect(() => {
-        document.title = "Send & Receive Files Instantly | ShareMate";
+        document.title = "Send & Receive Files Free – No Sign-Up | ShareMate";
+        // Dynamic meta description
+        let metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc) metaDesc.setAttribute('content', 'ShareMate lets you send and receive files up to 2GB for free. No account needed — just upload, share, and verify with a one-time OTP. 100% encrypted.');
     }, []);
 
     return (
@@ -177,8 +180,86 @@ const Home = () => {
                         </motion.article>
                     ))}
                 </section>
+
+                {/* How It Works */}
+                <motion.section
+                    initial={{ opacity: 0, y: 30 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.7 }}
+                    className="w-full max-w-4xl mt-16"
+                    aria-label="How It Works"
+                >
+                    <h2 className="text-2xl sm:text-3xl font-bold text-center mb-10" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>How It Works</h2>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                        {[
+                            { step: '1', title: 'Select File', desc: 'Pick any file up to 2GB from your device.' },
+                            { step: '2', title: 'Enter Email', desc: "Add recipient's email — no account needed." },
+                            { step: '3', title: 'Upload & Send', desc: 'We send a secure OTP to the recipient.' },
+                            { step: '4', title: 'Download', desc: 'They verify with OTP and download instantly.' },
+                        ].map((item, i) => (
+                            <div key={i} className="glass rounded-2xl p-5 text-center">
+                                <div className="w-10 h-10 bg-gradient-to-br from-[#3b5af2] to-[#7c3aed] text-white rounded-xl flex items-center justify-center text-base font-bold mx-auto mb-3">
+                                    {item.step}
+                                </div>
+                                <h3 className="text-sm font-bold mb-1">{item.title}</h3>
+                                <p className="text-gray-400 text-xs leading-relaxed">{item.desc}</p>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex justify-center gap-4 mt-8">
+                        <Link to="/about" className="text-sm text-[#60a5fa] hover:underline underline-offset-4">Learn more about ShareMate →</Link>
+                        <Link to="/services" className="text-sm text-[#60a5fa] hover:underline underline-offset-4">Explore all features →</Link>
+                    </div>
+                </motion.section>
+
+                {/* FAQ Section */}
+                <motion.section
+                    initial={{ opacity: 0, y: 30 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.7 }}
+                    className="w-full max-w-3xl mt-16 mb-8"
+                    aria-label="Frequently Asked Questions"
+                >
+                    <h2 className="text-2xl sm:text-3xl font-bold text-center mb-10" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Frequently Asked Questions</h2>
+                    <FaqAccordion />
+                </motion.section>
             </main>
         </>
+    );
+};
+
+const faqs = [
+    { q: 'Is ShareMate free to use?', a: 'Yes, ShareMate is completely free. No subscription, no hidden fees. Just upload and share.' },
+    { q: 'Do I need to create an account?', a: 'No. ShareMate requires zero sign-up. Simply upload your file, enter the recipient\'s email, and share.' },
+    { q: 'What is the maximum file size?', a: 'ShareMate supports file uploads up to 2GB per transfer.' },
+    { q: 'How does ShareMate keep files secure?', a: 'Every transfer is protected with a one-time passcode (OTP) sent to the recipient\'s email. Files are encrypted and automatically deleted after download or expiry.' },
+    { q: 'How long are files stored?', a: 'Files are stored temporarily and auto-deleted after the expiry time or download limit you set. No data is kept permanently.' },
+];
+
+const FaqAccordion = () => {
+    const [open, setOpen] = useState(null);
+    return (
+        <div className="space-y-3">
+            {faqs.map((faq, i) => (
+                <div key={i} className="glass rounded-2xl overflow-hidden">
+                    <button
+                        className="w-full flex items-center justify-between px-6 py-4 text-left text-sm font-semibold text-white hover:text-[#60a5fa] transition-colors"
+                        onClick={() => setOpen(open === i ? null : i)}
+                        aria-expanded={open === i}
+                    >
+                        <span>{faq.q}</span>
+                        {open === i ? <ChevronUp size={16} className="flex-shrink-0 text-[#60a5fa]" /> : <ChevronDown size={16} className="flex-shrink-0 text-gray-400" />}
+                    </button>
+                    {open === i && (
+                        <div className="px-6 pb-4 text-sm text-gray-400 leading-relaxed border-t border-white/5 pt-3">
+                            {faq.a}
+                        </div>
+                    )}
+                </div>
+            ))}
+        </div>
     );
 };
 

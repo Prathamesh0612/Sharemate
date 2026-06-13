@@ -497,9 +497,11 @@ async function handleResolvePin(pin, request, env, ctx) {
     // Record wrong PIN attempt
     await recordWrongPinAttempt(env.DB, ipHash);
 
-    // If the file is expired or deleted, cache it in memory to block repeat spammers
+    // If the file is expired or deleted, cache it in memory + trigger background R2 cleanup
     if (result.error.includes('expired') || result.error.includes('limit') || result.error.includes('not found')) {
       memoryExpiredPins.add(pin);
+      // Opportunistic cleanup: delete from R2 in background without blocking response
+      if (ctx) ctx.waitUntil(cleanupSingleExpiredFile(env, pin));
     }
     return jsonError(result.error, 404);
   }
@@ -512,11 +514,10 @@ async function handleResolvePin(pin, request, env, ctx) {
     return jsonError('This file was sent via Email and requires OTP verification. Please use the Email tab.', 403);
   }
 
-  // Real-time deletion: if this download increments the count past the maximum, trigger a delayed delete!
-  // Note: D1 getFileByPin returns the OLD download_count, so we add 1 to check if it's the last download.
+  // Real-time deletion: if this download reaches the max, trigger immediate R2 delete
   if (file.download_count + 1 >= file.max_downloads && ctx) {
     memoryExpiredPins.add(pin); // Block immediately in memory
-    ctx.waitUntil(deleteFromR2WithDelay(file, env));
+    ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
   }
 
   return buildDownloadResponse(file, env);
@@ -659,12 +660,13 @@ async function handleValidateOtp(request, env, ctx) {
     return jsonError('This file has expired, reached its download limit, or been deleted.', 410);
   }
 
-  // Check if max downloads reached after increment
+  // Check if max downloads reached after increment — trigger immediate R2 deletion
   if (file.download_count + 1 >= file.max_downloads) {
-    memoryExpiredPins.add(lookupToUse); // Block immediately in memory
-    memoryExpiredPins.add(canonicalPin); // Block by both lookupToUse and PIN
+    memoryExpiredPins.add(lookupToUse);
+    memoryExpiredPins.add(canonicalPin);
     if (ctx) {
-      ctx.waitUntil(deleteFromR2WithDelay(file, env));
+      // Use immediate delete (no setTimeout — doesn't work in CF Workers production)
+      ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
     }
   }
 
@@ -877,12 +879,55 @@ async function buildDownloadResponse(file, env) {
 // ============================================================
 // CLEANUP: Daily cron trigger — cleans up expired files
 // ============================================================
+// CLEANUP HELPERS
+// ============================================================
+
+/**
+ * Full cleanup for a single file: delete from R2 + mark deleted in DB + decrement node usage.
+ * Safe to call with ctx.waitUntil() — no setTimeout, no blocking.
+ */
+async function deleteFromR2AndMarkDeleted(file, env) {
+  try {
+    // Skip R2 delete for text uploads (no physical file stored)
+    if (file.upload_type !== 'text' && file.file_key) {
+      await deleteFromR2(file, env);
+    }
+    await markFileDeleted(env.DB, file.file_id);
+    if (file.node_id && file.file_size) {
+      await decrementNodeUsage(env.DB, file.node_id, file.file_size);
+    }
+    console.log(`[cleanup] File ${file.file_id} deleted from R2 + DB.`);
+  } catch (err) {
+    console.error(`[cleanup] Failed for file ${file.file_id}:`, err);
+  }
+}
+
+/**
+ * Opportunistic cleanup: called when an expired file is accessed by PIN.
+ * Looks up the file (even if is_deleted=0 but expired) and cleans it up.
+ */
+async function cleanupSingleExpiredFile(env, pin) {
+  try {
+    const file = await env.DB.prepare(`
+      SELECT f.file_id, f.file_key, f.file_size, f.node_id, f.upload_type,
+             sn.account_id, sn.access_key_id, sn.secret_access_key, sn.bucket_name
+      FROM files f
+      LEFT JOIN storage_nodes sn ON f.node_id = sn.node_id
+      WHERE f.pin = ? AND f.is_deleted = 0
+    `).bind(pin).first();
+    if (!file) return; // Already deleted or not found
+    await deleteFromR2AndMarkDeleted(file, env);
+  } catch (err) {
+    console.error(`[opportunistic-cleanup] Failed for pin ${pin}:`, err);
+  }
+}
+
 async function cleanupExpiredFiles(env) {
-  console.log('Running daily cleanup...');
+  console.log('[cron] Running scheduled cleanup...');
 
   const result = await env.DB
     .prepare(`
-      SELECT f.file_id, f.node_id, f.file_key, f.file_size,
+      SELECT f.file_id, f.node_id, f.file_key, f.file_size, f.upload_type,
              sn.account_id, sn.access_key_id, sn.secret_access_key, sn.bucket_name
       FROM files f
       LEFT JOIN storage_nodes sn ON f.node_id = sn.node_id
@@ -892,17 +937,15 @@ async function cleanupExpiredFiles(env) {
     `)
     .all();
 
-  if (!result.results?.length) return;
+  if (!result.results?.length) {
+    console.log('[cron] No expired files to clean up.');
+    return;
+  }
+
+  console.log(`[cron] Found ${result.results.length} expired files to clean up.`);
 
   for (const file of result.results) {
-    try {
-      if (file.file_key && file.account_id) await deleteFromR2(file, env);
-      await markFileDeleted(env.DB, file.file_id);
-      if (file.node_id && file.file_size) await decrementNodeUsage(env.DB, file.node_id, file.file_size);
-      console.log(`Cleaned up file ${file.file_id}`);
-    } catch (err) {
-      console.error(`Failed to clean up ${file.file_id}:`, err);
-    }
+    await deleteFromR2AndMarkDeleted(file, env);
   }
 
   // Also clean up old rate limit and OTP attempt records
@@ -910,21 +953,14 @@ async function cleanupExpiredFiles(env) {
   await env.DB.prepare(`DELETE FROM rate_limits WHERE hour_bucket < ?`).bind(cutoff).run();
   const otpCutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   await env.DB.prepare(`DELETE FROM otp_attempts WHERE window_start < ?`).bind(otpCutoff).run();
+
+  console.log('[cron] Cleanup complete.');
 }
 
-// Helper to delete from R2 with a delay (so browser can finish downloading bytes)
-function deleteFromR2WithDelay(file, env, delayMs = 120000) { // 2 minutes
-  return new Promise((resolve) => {
-    setTimeout(async () => {
-      try {
-        await deleteFromR2(file, env);
-        console.log(`Delayed physical cleanup complete for file ${file.file_id}`);
-      } catch (e) {
-        console.error('Delayed R2 delete failed:', e);
-      }
-      resolve();
-    }, delayMs);
-  });
+// deleteFromR2WithDelay kept for backward compat — now just calls deleteFromR2AndMarkDeleted immediately
+// (setTimeout doesn't work reliably in CF Workers production — requests end after response is sent)
+function deleteFromR2WithDelay(file, env) {
+  return deleteFromR2AndMarkDeleted(file, env);
 }
 
 async function deleteFromR2(file, env) {
