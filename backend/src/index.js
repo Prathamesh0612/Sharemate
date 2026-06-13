@@ -538,8 +538,8 @@ async function handleValidateOtp(request, env, ctx) {
 
   const { pin, file_id, email, otp, token } = body;
   const lookupValue = pin || file_id;
-  if (!lookupValue || !email || (!otp && !token)) return jsonError('Missing required fields: pin or file_id, email, otp or token', 400);
-  if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
+  if (!email || (!otp && !token)) return jsonError('Missing required fields: email, otp or token', 400);
+  if (lookupValue && !LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
 
   // Rate limit: 10 OTP validation attempts per IP per hour (D1-backed)
   const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
@@ -547,26 +547,66 @@ async function handleValidateOtp(request, env, ctx) {
   const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'validate_otp', 10);
   if (!allowed) return jsonError('Too many validation attempts. Please wait before trying again.', 429);
 
-  // OTP brute force check: 5 attempts per 15 minutes per lookupValue per IP (D1-backed)
-  const canAttempt = await checkOtpAttempts(env.DB, lookupValue, ipHash);
+  const normalizedEmail = email.trim().toLowerCase();
+  const trackingKey = lookupValue || normalizedEmail;
+
+  // OTP brute force check: 5 attempts per 15 minutes per trackingKey per IP (D1-backed)
+  const canAttempt = await checkOtpAttempts(env.DB, trackingKey, ipHash);
   if (!canAttempt) return jsonError('Too many incorrect OTP attempts. Please wait 15 minutes.', 429);
 
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
-  if (memoryExpiredPins.has(lookupValue)) {
+  if (lookupValue && memoryExpiredPins.has(lookupValue)) {
     return jsonError('This file has expired and is no longer available.', 404);
   }
 
-  // Get file record (without incrementing download count yet)
-  const result = await getFileByPinNoIncrement(env.DB, lookupValue);
-  if (result.error) {
-    if (result.error.includes('expired') || result.error.includes('limit') || result.error.includes('not found')) {
-      memoryExpiredPins.add(lookupValue);
+  let file;
+  if (lookupValue) {
+    // Get file record (without incrementing download count yet)
+    const result = await getFileByPinNoIncrement(env.DB, lookupValue);
+    if (result.error) {
+      if (result.error.includes('expired') || result.error.includes('limit') || result.error.includes('not found')) {
+        memoryExpiredPins.add(lookupValue);
+      }
+      return jsonError(result.error, 404);
     }
-    return jsonError(result.error, 404);
+    file = result.file;
+  } else {
+    // Lookup by email and OTP!
+    if (!otp) return jsonError('OTP is required.', 400);
+    const queryResult = await env.DB.prepare(`
+      SELECT f.*,
+             sn.account_id, sn.access_key_id, sn.secret_access_key, sn.bucket_name
+      FROM files f
+      LEFT JOIN storage_nodes sn ON f.node_id = sn.node_id
+      WHERE f.is_deleted = 0 
+        AND f.expires_at >= datetime('now')
+        AND f.recipient_emails LIKE ?
+    `)
+    .bind(`%"${normalizedEmail}"%`)
+    .all();
+
+    if (!queryResult.results || queryResult.results.length === 0) {
+      await incrementOtpAttempts(env.DB, trackingKey, ipHash);
+      return jsonError('No active files found for this email address.', 404);
+    }
+
+    // Find the file that matches the OTP
+    for (const candidate of queryResult.results) {
+      const expectedHash = await hashOtp(otp.trim(), candidate.pin, env.OTP_SECRET);
+      if (expectedHash === candidate.otp_hash) {
+        file = candidate;
+        break;
+      }
+    }
+
+    if (!file) {
+      await incrementOtpAttempts(env.DB, trackingKey, ipHash);
+      return jsonError('Incorrect OTP. Please check and try again.', 401);
+    }
   }
 
-  const { file } = result;
   const canonicalPin = file.pin;
+  const lookupToUse = lookupValue || file.file_id;
 
   // Validate delivery mode
   const allowedModes = parseDeliveryModes(file.delivery_mode);
@@ -576,9 +616,8 @@ async function handleValidateOtp(request, env, ctx) {
 
   // Validate that email is in the recipient list
   const recipientEmails = JSON.parse(file.recipient_emails || '[]');
-  const normalizedEmail = email.trim().toLowerCase();
   if (!recipientEmails.map(e => e.toLowerCase()).includes(normalizedEmail)) {
-    await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+    await incrementOtpAttempts(env.DB, trackingKey, ipHash);
     return jsonError('Invalid credentials.', 403);
   }
 
@@ -589,7 +628,7 @@ async function handleValidateOtp(request, env, ctx) {
     if (token === expectedBypassToken) {
       isBypassed = true;
     } else {
-      await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+      await incrementOtpAttempts(env.DB, trackingKey, ipHash);
       return jsonError('Invalid bypass token.', 403);
     }
   }
@@ -598,13 +637,13 @@ async function handleValidateOtp(request, env, ctx) {
     if (!otp) return jsonError('Missing OTP.', 400);
     const expectedHash = await hashOtp(otp.trim(), canonicalPin, env.OTP_SECRET);
     if (expectedHash !== file.otp_hash) {
-      await incrementOtpAttempts(env.DB, lookupValue, ipHash);
+      await incrementOtpAttempts(env.DB, trackingKey, ipHash);
       return jsonError('Incorrect OTP. Please check and try again.', 401);
     }
   }
 
   // OTP is correct or bypassed! Clear brute-force attempts
-  await clearOtpAttempts(env.DB, lookupValue, ipHash);
+  await clearOtpAttempts(env.DB, trackingKey, ipHash);
 
   // Now increment download count atomically and return the download URL
   const updateResult = await env.DB.prepare(`
@@ -625,8 +664,8 @@ async function handleValidateOtp(request, env, ctx) {
 
   // Check if max downloads reached after increment
   if (file.download_count + 1 >= file.max_downloads) {
-    memoryExpiredPins.add(lookupValue); // Block immediately in memory
-    memoryExpiredPins.add(canonicalPin); // Block by both lookupValue and PIN
+    memoryExpiredPins.add(lookupToUse); // Block immediately in memory
+    memoryExpiredPins.add(canonicalPin); // Block by both lookupToUse and PIN
     if (ctx) {
       ctx.waitUntil(deleteFromR2WithDelay(file, env));
     }

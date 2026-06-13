@@ -572,14 +572,9 @@ const Receive = () => {
         
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
         const keyFromHash = getKeyFromUrlHash();
-        if (!pinVal) {
-            setError('Invalid link. Missing file identifier parameter.');
-            setLoading(false);
-            return;
-        }
 
         try {
-            const result = await cfValidateOtp(pinVal, senderEmail.trim(), otp.trim(), keyFromHash, (percent, stage) => {
+            const result = await cfValidateOtp(pinVal || null, senderEmail.trim(), otp.trim(), keyFromHash, (percent, stage) => {
                 setSuccessMsg(`Status: ${stage} (${percent}%)`);
             });
 
@@ -941,11 +936,7 @@ const Receive = () => {
                                         {/* Internal Scanline for high-tech effect */}
                                         <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#3b5af2]/10 to-transparent pointer-events-none z-0 overflow-hidden rounded-2xl opacity-30" />
 
-                                        <div className="relative z-10">
-                                            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">PIN or File ID</label>
-                                            <input type="text" placeholder="Enter PIN or File ID" className="neo-input"
-                                                value={pinCode} onChange={(e) => setPinCode(e.target.value.trim())} />
-                                        </div>
+
 
                                         <div className="relative z-10">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">Your Email Address</label>

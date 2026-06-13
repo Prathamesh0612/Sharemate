@@ -311,13 +311,13 @@ export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
  * @returns {Promise<object>}
  */
 export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}, token = null) {
-  if (!pin || !email || (!otp && !token)) throw new Error('PIN, email, and OTP or Token are all required.');
+  if (!email || (!otp && !token)) throw new Error('Email and OTP are required.');
 
   onProgress(10, 'Validating Credentials...');
   const data = await cfFetch('/api/validate-otp', {
     method: 'POST',
     body: JSON.stringify({ 
-      pin: pin.trim(), 
+      pin: pin ? pin.trim() : undefined, 
       email: email.trim().toLowerCase(), 
       otp: otp ? otp.trim().toUpperCase() : undefined,
       token

@@ -133,9 +133,9 @@ function buildEmailHtml({ otp, pin, shareUrl, filename, expiresAt }) {
       <span style="font-size: 34px; font-weight: 700; letter-spacing: 6px; color: #0366d6; font-family: SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;">${formattedOtp}</span>
     </div>
 
-    <a href="${safeShareUrl}" style="display: block; text-align: center; background-color: #0366d6; color: #ffffff; font-weight: 600; font-size: 14px; text-decoration: none; padding: 14px 20px; border-radius: 6px; margin-bottom: 24px;">
-      Open &amp; Download File
-    </a>
+    <p style="font-size: 13px; color: #24292e; margin-bottom: 24px;">
+      To access and download your file, visit <a href="https://www.sharemate.live/receive" style="color: #0366d6; text-decoration: underline; font-weight: 600;">sharemate.live/receive</a>, select the <strong>Email</strong> tab, and enter your email address and this verification code.
+    </p>
 
     <div style="border-top: 1px solid #e1e4e8; padding-top: 16px; font-size: 12px; color: #586069;">
       <table style="width:100%; border-collapse:collapse;">
