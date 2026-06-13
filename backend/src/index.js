@@ -707,12 +707,15 @@ async function handleResendOtp(request, env) {
     .bind(newHash, file.file_id)
     .run();
 
+  const requestOrigin = new URL(request.url).origin;
+  const correctShareUrl = `${requestOrigin}/receive?id=${file.file_id}&mode=email#key=${file.pin}`;
+
   // Send the new OTP email
   const emailResult = await sendOtpEmail({
     to: normalizedEmail,
     otp: newOtp,
     pin: file.pin,
-    shareUrl: shareUrl || '',
+    shareUrl: correctShareUrl,
     filename: file.original_filename,
     expiresAt: file.expires_at,
     env,
@@ -779,6 +782,7 @@ async function buildDownloadResponse(file, env) {
       viewOption: file.view_option,
       blockScreenshots: !!file.block_screenshots,
       watermark: !!file.watermark,
+      decryptionKey: file.pin,
     });
   }
 
@@ -810,6 +814,7 @@ async function buildDownloadResponse(file, env) {
     viewOption: file.view_option,         // 'download' or 'open' — frontend handles DRM
     blockScreenshots: !!file.block_screenshots,
     watermark: !!file.watermark,
+    decryptionKey: file.pin,
   });
 }
 

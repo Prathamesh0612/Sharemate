@@ -492,7 +492,7 @@ const Receive = () => {
     const triggerOtpBypassAuto = async (pinVal, emailVal, tokenVal) => {
         setLoading(true); setError('');
         const fallbackPin = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
-        const keyFromHash = getKeyFromUrlHash() || pinVal;
+        const keyFromHash = getKeyFromUrlHash();
         try {
             const result = await cfValidateOtp(pinVal, emailVal.trim(), null, keyFromHash, (percent, stage) => {
                 setSuccessMsg(`Status: ${stage} (${percent}%)`);
@@ -571,7 +571,7 @@ const Receive = () => {
         setLoading(true); setError('');
         
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
-        const keyFromHash = getKeyFromUrlHash() || pinVal;
+        const keyFromHash = getKeyFromUrlHash();
         if (!pinVal) {
             setError('Invalid link. Missing file identifier parameter.');
             setLoading(false);
@@ -679,9 +679,9 @@ const Receive = () => {
             return;
         }
 
-        const keyFromHash = getKeyFromUrlHash() || pinVal;
+        const keyFromHash = getKeyFromUrlHash();
         const idParam = searchParams.get('id') ? `id=${searchParams.get('id')}` : `pin=${pinVal}`;
-        const shareUrl = `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}`;
+        const shareUrl = keyFromHash ? `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}` : '';
 
         try {
             const result = await cfResendOtp(pinVal, senderEmail.trim(), shareUrl, turnstileToken);
@@ -940,6 +940,12 @@ const Receive = () => {
                                     <div className="space-y-4 relative">
                                         {/* Internal Scanline for high-tech effect */}
                                         <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#3b5af2]/10 to-transparent pointer-events-none z-0 overflow-hidden rounded-2xl opacity-30" />
+
+                                        <div className="relative z-10">
+                                            <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">PIN or File ID</label>
+                                            <input type="text" placeholder="Enter PIN or File ID" className="neo-input"
+                                                value={pinCode} onChange={(e) => setPinCode(e.target.value.trim())} />
+                                        </div>
 
                                         <div className="relative z-10">
                                             <label className="text-xs font-medium text-gray-400 uppercase tracking-wider block mb-2">Your Email Address</label>
