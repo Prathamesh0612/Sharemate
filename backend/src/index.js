@@ -684,8 +684,8 @@ async function handleResendOtp(request, env) {
 
   const { pin, file_id, email, shareUrl, turnstileToken } = body;
   const lookupValue = pin || file_id;
-  if (!lookupValue || !email) return jsonError('Missing required fields: pin or file_id, email', 400);
-  if (!LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
+  if (!email) return jsonError('Missing required field: email', 400);
+  if (lookupValue && !LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400);
 
   const dailyStats = await getDailyStats(env.DB);
   if (dailyStats.global_emails_sent >= 240) {
@@ -708,27 +708,47 @@ async function handleResendOtp(request, env) {
   const allowedDay = await checkAndIncrementDailyRateLimit(env.DB, ipHash, 'resend_otp_day', 2);
   if (!allowedDay) return jsonError('OTP resend is limited to 2 requests per day per IP.', 429);
 
+  // Get the file record
+  let file;
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (lookupValue) {
+    file = await env.DB
+      .prepare(`SELECT pin, file_id, delivery_mode, recipient_emails, expires_at, original_filename, otp_length, otp_type FROM files WHERE (pin = ? OR file_id = ?) AND is_deleted = 0`)
+      .bind(lookupValue, lookupValue)
+      .first();
+  } else {
+    // Fetch latest active file sent to this email address!
+    file = await env.DB
+      .prepare(`
+        SELECT pin, file_id, delivery_mode, recipient_emails, expires_at, original_filename, otp_length, otp_type 
+        FROM files 
+        WHERE is_deleted = 0 
+          AND expires_at >= datetime('now')
+          AND recipient_emails LIKE ?
+        ORDER BY created_at DESC
+        LIMIT 1
+      `)
+      .bind(`%"${normalizedEmail}"%`)
+      .first();
+  }
+
+  if (!file) return jsonError('File not found or has expired.', 404);
+
+  const trackingKey = lookupValue || file.file_id;
+
   // ── DDoS Protection: Check in-memory blocklist first (0 D1 Reads!) ──────────
-  if (memoryExpiredPins.has(lookupValue)) {
+  if (memoryExpiredPins.has(trackingKey)) {
     return jsonError('This file has expired and is no longer available.', 404);
   }
 
   // Check resend limits and cooldown
-  const resendCheck = await checkOtpResendAllowed(env.DB, lookupValue);
+  const resendCheck = await checkOtpResendAllowed(env.DB, trackingKey);
   if (!resendCheck.allowed) return jsonError(resendCheck.reason, 429);
-
-  // Get the file record
-  const file = await env.DB
-    .prepare(`SELECT pin, file_id, delivery_mode, recipient_emails, expires_at, original_filename, otp_length, otp_type FROM files WHERE (pin = ? OR file_id = ?) AND is_deleted = 0`)
-    .bind(lookupValue, lookupValue)
-    .first();
-
-  if (!file) return jsonError('File not found or has expired.', 404);
   const allowedModes = parseDeliveryModes(file.delivery_mode);
   if (!allowedModes.includes('email')) return jsonError('This file does not use email delivery.', 400);
 
   const recipientEmails = JSON.parse(file.recipient_emails || '[]');
-  const normalizedEmail = email.trim().toLowerCase();
   if (!recipientEmails.map(e => e.toLowerCase()).includes(normalizedEmail)) {
     return jsonError('This email is not a recipient of this file.', 403);
   }

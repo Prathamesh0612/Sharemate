@@ -668,18 +668,12 @@ const Receive = () => {
         setResendLoading(true); setResendMsg(''); setError('');
         
         const pinVal = pinCode.trim() || searchParams.get('pin') || searchParams.get('id') || '';
-        if (!pinVal) {
-            setError('Invalid link. Missing file identifier parameter.');
-            setResendLoading(false);
-            return;
-        }
-
         const keyFromHash = getKeyFromUrlHash();
-        const idParam = searchParams.get('id') ? `id=${searchParams.get('id')}` : `pin=${pinVal}`;
+        const idParam = searchParams.get('id') ? `id=${searchParams.get('id')}` : (pinVal ? `pin=${pinVal}` : '');
         const shareUrl = keyFromHash ? `${window.location.origin}/receive?${idParam}&mode=email#key=${keyFromHash}` : '';
 
         try {
-            const result = await cfResendOtp(pinVal, senderEmail.trim(), shareUrl, turnstileToken);
+            const result = await cfResendOtp(pinVal || null, senderEmail.trim(), shareUrl, turnstileToken);
             setResendMsg(result.success ? 'New OTP sent successfully!' : result.message || 'Failed to resend OTP.');
             setTurnstileToken(null);
             if (turnstileWidgetId && window.turnstile) {

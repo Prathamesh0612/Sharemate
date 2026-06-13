@@ -341,7 +341,12 @@ export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = (
 export async function cfResendOtp(pin, email, shareUrl, turnstileToken = null) {
   return await cfFetch('/api/resend-otp', {
     method: 'POST',
-    body: JSON.stringify({ pin: pin.trim(), email: email.trim().toLowerCase(), shareUrl, turnstileToken }),
+    body: JSON.stringify({ 
+      pin: pin ? pin.trim() : undefined, 
+      email: email.trim().toLowerCase(), 
+      shareUrl, 
+      turnstileToken 
+    }),
   });
 }
 
