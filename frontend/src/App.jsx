@@ -9,7 +9,6 @@ import Upload from './pages/Upload';
 import Receive from './pages/Receive';
 import About from './pages/About';
 import Services from './pages/Services';
-import Team from './pages/Team';
 import Connect from './pages/Connect';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import NotFound from './pages/NotFound';
@@ -43,7 +42,6 @@ function App() {
               <Route path="/connect" element={<Connect />} />
               <Route path="/about" element={<About />} />
               <Route path="/services" element={<Services />} />
-              <Route path="/team" element={<Team />} />
               <Route path="/privacy-policy" element={<PrivacyPolicy />} />
               <Route path="/admin" element={<AdminRedirect />} />
               <Route path="/admin/*" element={<AdminRedirect />} />
