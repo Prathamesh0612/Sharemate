@@ -9,7 +9,6 @@ const navLinks = [
     { name: 'Receive', path: '/receive', icon: <Download size={15} /> },
     { name: 'Connect', path: '/connect', icon: <Plug size={15} /> },
     { name: 'Services', path: '/services', icon: <Layers size={15} /> },
-    { name: 'Team', path: '/team', icon: <Users size={15} /> },
     { name: 'About', path: '/about', icon: <Info size={15} /> },
     { name: 'Privacy', path: '/privacy-policy', icon: <Shield size={15} /> },
 ];
