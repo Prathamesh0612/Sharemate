@@ -36,7 +36,7 @@ const Team = () => {
             links: [
                 { icon: <Linkedin size={18} />, url: 'https://linkedin.com/in/anuj-shriyal-5155a8314' },
                 { icon: <Instagram size={18} />, url: 'https://www.instagram.com/anuj_98_s?igsh=djh4bG92azY3Yzk0' },
-                { icon: <Dribbble size={18} />, url: 'https://lordxdesign.netlify.app' }
+                { icon: <Dribbble size={18} />, url: 'null' }
             ],
             color: 'from-[#b000e8] to-[#FF007F]'
         }
