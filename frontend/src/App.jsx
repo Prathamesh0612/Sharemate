@@ -110,6 +110,8 @@ function App() {
         <Route path="/about" element={<About />} />
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/donate" element={<Donate />} />
+        <Route path="/admin" element={<OldAdminRedirect />} />
+        <Route path="/admin/*" element={<OldAdminRedirect />} />
         <Route path="*" element={<Home />} />
       </Routes>
     </BrowserRouter>

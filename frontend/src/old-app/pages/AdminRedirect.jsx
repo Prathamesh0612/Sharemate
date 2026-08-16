@@ -6,12 +6,13 @@ const AdminRedirect = () => {
 
   useEffect(() => {
     const cfWorkerUrl = (import.meta.env.VITE_CF_WORKER_URL || '').replace(/\/$/, '');
+    const pathSuffix = location.pathname.startsWith('/admin') ? location.pathname : '/admin';
     if (cfWorkerUrl) {
-      // Reconstruct the corresponding path and search query on the worker domain
-      const pathSuffix = location.pathname.startsWith('/admin') ? location.pathname : '/admin';
       window.location.href = `${cfWorkerUrl}${pathSuffix}${location.search}`;
+    } else if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      window.location.href = `http://127.0.0.1:8787${pathSuffix}${location.search}`;
     } else {
-      console.error('VITE_CF_WORKER_URL is not configured.');
+      window.location.href = `${pathSuffix}${location.search}`;
     }
   }, [location]);
 
