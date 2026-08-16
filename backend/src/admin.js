@@ -94,12 +94,23 @@ export async function handleAdmin(request, env) {
     return jsonError('Invalid secret.', 401);
   }
 
-  if (request.method === 'POST' && path === '/api/admin/logout') {
+  if ((request.method === 'POST' || request.method === 'GET') && (path === '/api/admin/logout' || path === '/admin/logout')) {
+    const isProd = env.ENVIRONMENT !== 'development';
+    const deleteCookie = `admin_session=; HttpOnly; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Strict${isProd ? '; Secure' : ''}`;
+    if (request.method === 'GET') {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          'Location': '/admin',
+          'Set-Cookie': deleteCookie
+        }
+      });
+    }
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Set-Cookie': 'admin_session=; HttpOnly; Path=/; Max-Age=0; SameSite=Strict'
+        'Set-Cookie': deleteCookie
       }
     });
   }
@@ -1110,8 +1121,11 @@ async function handleStatusPage(request, env, secret) {
     }
 
     async function logout() {
-      await fetch('/api/admin/logout', { method: 'POST' });
-      window.location.reload();
+      try {
+        await fetch('/api/admin/logout', { method: 'POST' });
+      } catch (e) {}
+      document.cookie = 'admin_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Strict; Secure';
+      window.location.href = '/admin/logout';
     }
   </script>
 </body>
