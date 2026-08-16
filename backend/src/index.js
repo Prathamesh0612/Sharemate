@@ -1066,7 +1066,7 @@ async function cleanupSingleExpiredFile(env, pin) {
   }
 }
 
-async function cleanupExpiredFiles(env) {
+export async function cleanupExpiredFiles(env) {
   console.log('[cron] Running scheduled cleanup...');
 
   let hasMore = true;
