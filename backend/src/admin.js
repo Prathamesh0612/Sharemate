@@ -66,9 +66,11 @@ export async function handleAdmin(request, env) {
   // CSRF Origin Check for mutating endpoints
   const origin = request.headers.get('Origin') || '';
   if (request.method !== 'GET' && request.method !== 'OPTIONS') {
+    const isSameOrigin = origin && origin === url.origin;
     const isLocalhost = origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
+    const isWorkersDev = origin.endsWith('.workers.dev');
     const allowedAdminOrigins = (env.FRONTEND_URL || '').split(',').map(o => o.trim());
-    if (!isLocalhost && origin !== 'https://sharemate.live' && origin !== 'https://www.sharemate.live' && !allowedAdminOrigins.includes(origin) && origin) {
+    if (origin && !isSameOrigin && !isLocalhost && !isWorkersDev && origin !== 'https://sharemate.live' && origin !== 'https://www.sharemate.live' && !allowedAdminOrigins.includes(origin)) {
       return jsonError('Forbidden cross-origin request.', 403);
     }
   }
