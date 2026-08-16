@@ -1,0 +1,90 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 20px;
+  padding: 12px 20px;
+  background-color: var(--color-plum);
+  border-radius: 40px;
+  position: sticky;
+  top: 16px;
+  z-index: 100;
+  box-shadow: 0 4px 24px rgba(170, 96, 200, 0.18);
+}
+
+.brand {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--color-white);
+  cursor: pointer;
+  white-space: nowrap;
+  margin-right: 8px;
+  letter-spacing: 0.3px;
+  transition: opacity var(--transition);
+}
+
+.brand:hover {
+  opacity: 0.85;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.navBtn {
+  border: 3px solid var(--color-white);
+  background-color: var(--color-plum);
+  color: var(--color-orchid);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 6px 18px;
+  border-radius: 32px;
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+  white-space: nowrap;
+}
+
+.navBtn:hover {
+  background-color: rgba(255, 255, 255, 0.25);
+  color: #5a1e7a;
+}
+
+.navBtn.active {
+  background-color: var(--color-orchid);
+  color: var(--color-white);
+  border-color: var(--color-orchid);
+}
+
+.navBtn.support {
+  background-color: var(--color-green-light);
+  border-color: var(--color-green-light);
+  color: #4a7a20;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.navBtn.support:hover {
+  background-color: var(--color-green-accent);
+}
+
+.getStarted {
+  border: 3px solid var(--color-white);
+  background-color: transparent;
+  color: var(--color-white);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 6px 22px;
+  border-radius: 32px;
+  white-space: nowrap;
+  transition: background-color var(--transition), color var(--transition);
+  margin-left: auto;
+}
+
+.getStarted:hover {
+  background-color: var(--color-white);
+  color: var(--color-orchid);
+}

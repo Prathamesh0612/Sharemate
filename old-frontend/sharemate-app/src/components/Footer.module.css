@@ -1,0 +1,45 @@
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--color-footer-bg);
+  padding: 28px 60px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.support {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-green-accent);
+}
+
+.copy {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-white);
+  text-align: center;
+  flex: 1;
+}
+
+.links {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+
+.links button {
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--transition);
+  font-family: var(--font-main);
+  padding: 0;
+}
+
+.links button:hover {
+  color: var(--color-white);
+}

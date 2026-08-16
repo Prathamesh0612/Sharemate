@@ -1,0 +1,261 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg);
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 30px 40px 60px;
+  max-width: 800px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* ── Logo Section ── */
+.logoSection {
+  margin-bottom: 24px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.logoImg {
+  width: 100%;
+  max-width: 680px;
+  height: auto;
+  object-fit: contain;
+}
+
+/* ── Chain Icon ── */
+.iconBox {
+  margin-bottom: 20px;
+  width: 100px;
+  height: 100px;
+  border-radius: 28px;
+  /* Glassmorphism */
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chainSvg {
+  width: 48px;
+  height: 48px;
+}
+
+/* ── Hero Text ── */
+.heroText {
+  text-align: center;
+  margin-bottom: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.heroTitle {
+  font-size: 38px;
+  font-weight: 800;
+  color: var(--color-orchid);
+}
+
+.heroSub {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--color-orchid);
+  opacity: 0.9;
+}
+
+.badge {
+  background-color: var(--color-plum);
+  border-radius: var(--radius-pill);
+  padding: 8px 28px;
+  font-size: 15px;
+  font-weight: 700;
+  color: white;
+  margin-top: 6px;
+  box-shadow: 0 4px 14px rgba(170, 96, 200, 0.25);
+}
+
+/* ── Connect Section ── */
+.connectSection {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ── Name Card (Glassmorphism) ── */
+.nameCard {
+  padding: 24px 32px;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 32px;
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.10);
+}
+
+.nameLabel {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--color-orchid);
+  text-align: center;
+}
+
+.nameInput {
+  width: 100%;
+  padding: 14px 24px;
+  background: rgba(234, 189, 230, 0.45);
+  border: 1.5px solid rgba(170, 96, 200, 0.25);
+  border-radius: var(--radius-pill);
+  font-size: 16px;
+  color: var(--color-orchid);
+  outline: none;
+  font-family: var(--font-main);
+  transition: border-color var(--transition);
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.nameInput:focus { border-color: var(--color-orchid); }
+
+/* ── Room Options ── */
+.roomOptions {
+  display: flex;
+  gap: 20px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.roomCard {
+  flex: 1;
+  min-width: 220px;
+  padding: 28px 26px;
+  text-align: left;
+  /* Glassmorphism */
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 28px;
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.10);
+  cursor: pointer;
+  transition: transform var(--transition), background var(--transition), box-shadow var(--transition);
+  font-family: var(--font-main);
+}
+
+.roomCard:hover {
+  transform: translateY(-4px);
+  background: rgba(255, 255, 255, 0.5);
+  box-shadow: 0 12px 36px rgba(170, 96, 200, 0.18);
+}
+
+.roomCard h3 {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-orchid);
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.roomCard p {
+  font-size: 14.5px;
+  color: var(--color-orchid);
+  opacity: 0.85;
+  text-align: left;
+  line-height: 1.4;
+}
+
+/* ── Sub Card (Create/Join) ── */
+.subCard {
+  width: 100%;
+  max-width: 580px;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 32px;
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.10);
+}
+
+.backBtn {
+  background: none;
+  border: none;
+  color: var(--color-orchid);
+  font-size: 14px;
+  font-weight: 600;
+  font-family: var(--font-main);
+  cursor: pointer;
+  text-align: left;
+  padding: 0;
+  opacity: 0.75;
+}
+
+.backBtn:hover { opacity: 1; }
+
+.subTitle {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--color-orchid);
+}
+
+.fieldLabel {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-orchid);
+}
+
+.joinRow {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.joinField {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.primaryBtn {
+  background-color: var(--color-orchid);
+  color: white;
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: 14px 32px;
+  font-size: 16px;
+  font-weight: 700;
+  font-family: var(--font-main);
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(170, 96, 200, 0.35);
+  transition: background-color var(--transition), transform 0.15s;
+  width: 100%;
+}
+
+.primaryBtn:hover {
+  background-color: var(--color-orchid-dark);
+  transform: translateY(-2px);
+}

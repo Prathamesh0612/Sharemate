@@ -1,0 +1,213 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg);
+}
+
+.main {
+  flex: 1;
+  padding: 30px 40px 60px;
+  max-width: 900px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* ── Logo ── */
+.logoSection {
+  margin-bottom: 28px;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.logoImg {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  object-fit: contain;
+}
+
+/* ── Hero ── */
+.hero {
+  text-align: center;
+  padding: 10px 0 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.heroTitle {
+  font-size: 38px;
+  line-height: 1.2;
+}
+
+.light {
+  color: var(--color-orchid);
+  font-weight: 400;
+}
+
+.bold {
+  color: var(--color-orchid);
+  font-weight: 800;
+}
+
+.heroDesc {
+  font-size: 18px;
+  color: var(--color-orchid);
+  line-height: 1.6;
+  max-width: 680px;
+  opacity: 0.9;
+}
+
+.dateBadge {
+  background-color: var(--color-plum);
+  border-radius: var(--radius-pill);
+  padding: 8px 24px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: white;
+  letter-spacing: 0.5px;
+  box-shadow: 0 4px 14px rgba(170, 96, 200, 0.25);
+}
+
+/* ── Policy Sections ── */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.policyCard {
+  padding: 32px 36px;
+  /* Glassmorphism */
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 32px;
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.10);
+  transition: transform var(--transition);
+}
+
+.policyCard:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.cardTitle {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--color-orchid);
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.bodyText {
+  font-size: 14.5px;
+  color: var(--color-orchid);
+  opacity: 0.85;
+  line-height: 1.6;
+}
+
+.bulletList {
+  margin-top: 10px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bulletList li {
+  font-size: 14.5px;
+  color: var(--color-orchid);
+  opacity: 0.85;
+  line-height: 1.55;
+}
+
+.bulletList li b {
+  opacity: 1;
+  color: var(--color-orchid);
+}
+
+/* ── Contact Card ── */
+.contactCard {
+  padding: 32px 36px;
+  margin-bottom: 32px;
+  background: rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 32px;
+  box-shadow: 0 8px 32px rgba(170, 96, 200, 0.10);
+}
+
+.contactInner {
+  background: rgba(234, 189, 230, 0.45);
+  border-radius: 20px;
+  padding: 20px 24px;
+  text-align: center;
+}
+
+.contactDesc {
+  font-size: 14.5px;
+  color: var(--color-orchid);
+  opacity: 0.85;
+  margin-bottom: 8px;
+}
+
+.contactEmail {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--color-orchid);
+  text-decoration: underline;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.contactEmail:hover { color: var(--color-orchid-dark); }
+
+/* ── CTA ── */
+.ctaSection {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 20px;
+}
+
+.ctaTitle {
+  font-size: 32px;
+  font-weight: 800;
+  color: var(--color-orchid);
+}
+
+.ctaSub {
+  font-size: 17px;
+  color: var(--color-orchid);
+  opacity: 0.75;
+}
+
+.ctaBtn {
+  margin-top: 8px;
+  background-color: var(--color-orchid);
+  color: white;
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: 14px 36px;
+  font-size: 16px;
+  font-weight: 700;
+  font-family: var(--font-main);
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(170, 96, 200, 0.35);
+  transition: background-color var(--transition), transform 0.15s;
+}
+
+.ctaBtn:hover {
+  background-color: var(--color-orchid-dark);
+  transform: translateY(-2px);
+}

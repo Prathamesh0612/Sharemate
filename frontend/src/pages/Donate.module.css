@@ -1,0 +1,525 @@
+/* ── Donate Page Styles (Figma Pink & Orchid Theme) ── */
+
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg, #ffdfef);
+  font-family: var(--font-main, 'Noto Sans', sans-serif);
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 30px 20px 70px;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* ── Hero ── */
+.hero {
+  text-align: center;
+  max-width: 680px;
+  margin-bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.heroBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: #ebffdf;
+  border: 1.5px solid #a3ff69;
+  color: #3b7318;
+  padding: 6px 16px;
+  border-radius: 50px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 8px rgba(163, 255, 105, 0.25);
+}
+
+.heartIcon {
+  color: #e11d48;
+}
+
+.heroTitle {
+  font-size: clamp(26px, 4vw, 38px);
+  font-weight: 800;
+  color: #36113b;
+  line-height: 1.25;
+  margin: 0 0 14px;
+}
+
+.highlight {
+  color: var(--color-orchid, #aa60c8);
+  background: linear-gradient(135deg, #aa60c8, #8a3f9e);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.heroSub {
+  font-size: 15px;
+  line-height: 1.65;
+  color: #6a3479;
+  margin: 0;
+  font-weight: 500;
+}
+
+/* ── Main Donation Card ── */
+.donationCard {
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 32px;
+  width: 100%;
+  background: #ffffff;
+  border: 2px solid rgba(214, 154, 222, 0.45);
+  border-radius: 28px;
+  padding: 32px;
+  box-shadow: 0 16px 48px rgba(138, 63, 158, 0.12);
+  margin-bottom: 48px;
+  box-sizing: border-box;
+}
+
+/* Left: QR Box */
+.qrCol {
+  display: flex;
+  flex-direction: column;
+}
+
+.qrFrame {
+  background: #fdf5fa;
+  border: 1.5px solid rgba(214, 154, 222, 0.4);
+  border-radius: 22px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.qrHeader {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.qrLiveBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
+
+.livePulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #22c55e;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.3);
+}
+
+.qrAmountTag {
+  font-size: 14px;
+  font-weight: 800;
+  color: #8a3f9e;
+  background: #f3e8f8;
+  padding: 3px 10px;
+  border-radius: 8px;
+}
+
+.qrAnyTag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7b4f88;
+  background: #f3e8f8;
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+.qrCodeBox {
+  background: #ffffff;
+  padding: 14px;
+  border-radius: 16px;
+  border: 2px solid #ecd6f1;
+  box-shadow: 0 4px 16px rgba(170, 96, 200, 0.08);
+  width: 100%;
+  max-width: 218px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.qrHint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #73487f;
+  text-align: center;
+  margin: 0;
+}
+
+.qrHint strong {
+  color: #36113b;
+}
+
+/* Right: Details & Actions */
+.detailsCol {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  justify-content: space-between;
+}
+
+/* UPI Bar */
+.upiBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fbf2fa;
+  border: 1.5px solid rgba(170, 96, 200, 0.3);
+  border-radius: 16px;
+  padding: 12px 16px;
+  gap: 12px;
+}
+
+.upiInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.upiLabel {
+  font-size: 10px;
+  font-weight: 800;
+  color: #9147ad;
+  letter-spacing: 0.08em;
+}
+
+.upiVpa {
+  font-size: 15px;
+  font-weight: 700;
+  color: #2b0830;
+  font-family: 'Noto Sans', monospace;
+  word-break: break-all;
+}
+
+.copyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ebffdf;
+  border: 1.5px solid #a3ff69;
+  color: #2d5a12;
+  border-radius: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.copyBtn:hover {
+  background: #a3ff69;
+  transform: translateY(-1px);
+}
+
+.copyBtn.copied {
+  background: #22c55e;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+/* Amounts */
+.amountSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.amountHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.amountTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #36113b;
+}
+
+.amountSub {
+  font-size: 11px;
+  color: #8c5b96;
+}
+
+.presetsGrid {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.presetBtn {
+  flex: 1;
+  min-width: 54px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(214, 154, 222, 0.5);
+  background: #ffffff;
+  color: #5c2068;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  text-align: center;
+}
+
+.presetBtn:hover {
+  border-color: var(--color-orchid, #aa60c8);
+  background: #fdf5fa;
+  color: #8a3f9e;
+}
+
+.presetActive {
+  background: var(--color-orchid, #aa60c8) !important;
+  border-color: var(--color-orchid, #aa60c8) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(170, 96, 200, 0.3);
+}
+
+.customAmountWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.currencySymbol {
+  position: absolute;
+  left: 14px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #9147ad;
+}
+
+.customInput {
+  width: 100%;
+  padding: 10px 36px 10px 30px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(214, 154, 222, 0.45);
+  background: #fdf5fa;
+  font-size: 14px;
+  font-weight: 600;
+  color: #36113b;
+  outline: none;
+  transition: border-color 0.2s ease;
+  box-sizing: border-box;
+}
+
+.customInput:focus {
+  border-color: var(--color-orchid, #aa60c8);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(170, 96, 200, 0.15);
+}
+
+.clearAmtBtn {
+  position: absolute;
+  right: 12px;
+  background: none;
+  border: none;
+  color: #9147ad;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 50%;
+}
+
+/* Pay App Button */
+.actionSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.payAppBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  border-radius: 14px;
+  padding: 14px 20px;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.28);
+}
+
+.payAppBtn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.4);
+  background: linear-gradient(135deg, #059669, #047857);
+}
+
+.payIconRight {
+  margin-left: 2px;
+  opacity: 0.85;
+}
+
+.upiAppsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.upiAppsLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: #8c5b96;
+}
+
+.appBadges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.appBadge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #632d6f;
+  background: #f4e8f7;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(170, 96, 200, 0.2);
+}
+
+/* ── Why We Need Support ── */
+.featuresSection {
+  width: 100%;
+  margin-bottom: 36px;
+}
+
+.featuresHeading {
+  font-size: 20px;
+  font-weight: 800;
+  color: #36113b;
+  text-align: center;
+  margin: 0 0 20px;
+}
+
+.featuresGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.featureCard {
+  background: #ffffff;
+  border: 1.5px solid rgba(214, 154, 222, 0.4);
+  border-radius: 20px;
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-shadow: 0 8px 20px rgba(138, 63, 158, 0.06);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.featureCard:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-orchid, #aa60c8);
+}
+
+.featureIconWrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #f5e7f9;
+  color: var(--color-orchid, #aa60c8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.featureTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: #36113b;
+  margin: 0 0 6px;
+}
+
+.featureDesc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #72407e;
+  margin: 0;
+}
+
+/* ── Back Button ── */
+.backBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1.5px solid rgba(170, 96, 200, 0.4);
+  color: #733184;
+  border-radius: 50px;
+  padding: 10px 22px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 4px 12px rgba(138, 63, 158, 0.08);
+}
+
+.backBtn:hover {
+  background: #fdf5fa;
+  border-color: var(--color-orchid, #aa60c8);
+  color: #4a154b;
+  transform: translateY(-1px);
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .donationCard {
+    grid-template-columns: 1fr;
+    padding: 24px;
+    gap: 24px;
+  }
+
+  .qrFrame {
+    padding: 16px;
+  }
+
+  .qrCodeBox {
+    max-width: 180px;
+  }
+
+  .featuresGrid {
+    grid-template-columns: 1fr;
+  }
+}

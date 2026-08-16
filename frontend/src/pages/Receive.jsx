@@ -1,0 +1,829 @@
+import { useState, useEffect, useRef } from 'react'
+import Header from '../components/Header'
+import Footer from '../components/Footer'
+import styles from './Receive.module.css'
+import { cfReceive, cfValidateOtp, cfResendOtp, triggerDownload } from '../cf-api'
+import JSZip from 'jszip'
+import DrmViewer from '../components/DrmViewer'
+
+const METHODS = ['Email', 'PIN']  //'Telegram'
+
+export default function Receive() {
+  const [method, setMethod] = useState('Email')
+  const [email, setEmail] = useState('')
+  const [otp, setOtp] = useState('')
+  const [pin, setPin] = useState('')
+  const [status, setStatus] = useState(null)
+  const [isValidated, setIsValidated] = useState(false)
+  const [isDownloading, setIsDownloading] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState(null)
+  const [turnstileLoaded, setTurnstileLoaded] = useState(false)
+  const [turnstileWidgetId, setTurnstileWidgetId] = useState(null)
+  const [decryptedText, setDecryptedText] = useState('')
+  const [decryptedFilename, setDecryptedFilename] = useState('')
+  const [copiedText, setCopiedText] = useState(false)
+  const [unlockedFiles, setUnlockedFiles] = useState([])
+  const [downloadingFileId, setDownloadingFileId] = useState(null)
+  const [isExtracting, setIsExtracting] = useState(false)
+  const [activeDrmFile, setActiveDrmFile] = useState(null)
+  const [viewModePolicy, setViewModePolicy] = useState('download')
+  const [blockScreenshotsPolicy, setBlockScreenshotsPolicy] = useState(false)
+  const [watermarkPolicy, setWatermarkPolicy] = useState(false)
+  const [remainingViews, setRemainingViews] = useState(null)
+  const turnstileRef = useRef(null)
+
+  // Auto-detect environments for turnstile captcha bypass
+  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  const requiresTurnstile = !isLocal && method === 'Email'
+
+  // Turnstile widget loader
+  useEffect(() => {
+    if (!requiresTurnstile) {
+      setTurnstileToken(null)
+      if (turnstileWidgetId && window.turnstile) {
+        try { window.turnstile.remove(turnstileWidgetId) } catch (e) { }
+        setTurnstileWidgetId(null)
+      }
+      return
+    }
+
+    if (!window.turnstile) {
+      if (!document.getElementById('cloudflare-turnstile-script')) {
+        const script = document.createElement('script')
+        script.id = 'cloudflare-turnstile-script'
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        script.async = true
+        script.defer = true
+        script.onload = () => setTurnstileLoaded(true)
+        document.body.appendChild(script)
+      } else {
+        setTurnstileLoaded(true)
+      }
+    } else {
+      setTurnstileLoaded(true)
+    }
+  }, [requiresTurnstile])
+
+  // Render Turnstile
+  useEffect(() => {
+    let localWidgetId = null
+    if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
+      turnstileRef.current.innerHTML = ''
+      try {
+        localWidgetId = window.turnstile.render(turnstileRef.current, {
+          sitekey: '1x00000000000000000000AA', // Mock or production sitekey retrieved dynamically
+          callback: (token) => setTurnstileToken(token),
+          'expired-callback': () => setTurnstileToken(null),
+          'error-callback': () => setTurnstileToken(null)
+        })
+        setTurnstileWidgetId(localWidgetId)
+      } catch (e) {
+        console.error('Failed to render Turnstile widget:', e)
+      }
+    }
+
+    return () => {
+      if (localWidgetId && window.turnstile) {
+        try { window.turnstile.remove(localWidgetId) } catch (e) { }
+        setTurnstileWidgetId(null)
+        setTurnstileToken(null)
+      }
+    }
+  }, [turnstileLoaded, requiresTurnstile])
+
+  const handleClear = () => {
+    setEmail('')
+    setOtp('')
+    setPin('')
+    setStatus(null)
+    setIsValidated(false)
+  }
+
+  // Helper: Extract PIN/file_id from query string and Key from URL hash
+  // Email-mode URLs: /receive?id=<file_id>&mode=email#key=<password>
+  // PIN-mode URLs:   /receive?pin=<pin>#key=<password>
+  const getKeysFromUrl = () => {
+    const searchParams = new URLSearchParams(window.location.search)
+    const hash = window.location.hash
+    const hashParams = hash ? new URLSearchParams(hash.substring(1)) : new URLSearchParams()
+    return {
+      pinParam: searchParams.get('pin') || hashParams.get('pin') || '',
+      fileIdParam: searchParams.get('id') || '',
+      keyParam: hashParams.get('key') || ''
+    }
+  }
+
+  const formatSize = (bytes) => {
+    if (!bytes || bytes <= 0) return '0 B'
+    const k = 1024
+    const sizes = ['B', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
+  }
+
+  const handleDecryptedResult = async (result) => {
+    if (result.viewOption) setViewModePolicy(result.viewOption)
+    if (result.blockScreenshots) setBlockScreenshotsPolicy(true)
+    if (result.watermark) setWatermarkPolicy(true)
+    if (result.maxDownloads) {
+      setRemainingViews(Math.max(1, result.maxDownloads - (result.downloadCount || 0)))
+    }
+
+    if (result.type === 'text') {
+      setDecryptedText(result.text)
+      setDecryptedFilename(result.filename || 'text_snippet.txt')
+      setUnlockedFiles([])
+      setStatus({ type: 'success', msg: 'Verification successful! Text snippet unlocked.' })
+
+      // Auto-open in DRM Viewer if viewOption is open
+      if (result.viewOption === 'open') {
+        setActiveDrmFile({
+          name: result.filename || 'text_snippet.txt',
+          isText: true,
+          textContent: result.text
+        })
+      }
+      return
+    }
+
+    setDecryptedText('')
+    setIsExtracting(true)
+    setStatus({ type: 'success', msg: 'Identity verified! Decrypting package client-side...' })
+
+    try {
+      const isZip = result.filename?.toLowerCase().endsWith('.zip') || result.contentType === 'application/zip'
+      if (isZip && result.decryptedBuffer) {
+        try {
+          const zip = await JSZip.loadAsync(result.decryptedBuffer)
+          const entries = []
+          zip.forEach((relativePath, zipEntry) => {
+            if (!zipEntry.dir) {
+              entries.push({
+                id: zipEntry.name,
+                name: zipEntry.name,
+                size: zipEntry._data?.uncompressedSize || 0,
+                entry: zipEntry,
+                isZipEntry: true,
+              })
+            }
+          })
+
+          if (entries.length > 1) {
+            setUnlockedFiles([
+              {
+                id: 'full_zip',
+                name: result.filename,
+                size: result.decryptedBuffer.byteLength,
+                buffer: result.decryptedBuffer,
+                contentType: result.contentType || 'application/zip',
+                isFullZip: true,
+              },
+              ...entries,
+            ])
+            setStatus({ type: 'success', msg: `Archive decrypted client-side! ${entries.length} files available.` })
+          } else if (entries.length === 1) {
+            setUnlockedFiles([{
+              id: entries[0].name,
+              name: entries[0].name,
+              size: entries[0].size,
+              entry: entries[0].entry,
+              isZipEntry: true,
+            }])
+            setStatus({ type: 'success', msg: 'File decrypted client-side and ready to view/download.' })
+          } else {
+            setUnlockedFiles([{
+              id: 'single_file',
+              name: result.filename,
+              size: result.decryptedBuffer.byteLength,
+              buffer: result.decryptedBuffer,
+              contentType: result.contentType,
+            }])
+            setStatus({ type: 'success', msg: 'File decrypted client-side and ready to view/download.' })
+          }
+        } catch (zipErr) {
+          console.warn('Failed to parse as ZIP, treating as single file:', zipErr)
+          setUnlockedFiles([{
+            id: 'single_file',
+            name: result.filename,
+            size: result.decryptedBuffer?.byteLength || 0,
+            buffer: result.decryptedBuffer,
+            contentType: result.contentType,
+          }])
+          setStatus({ type: 'success', msg: 'File decrypted client-side and ready to view/download.' })
+        }
+      } else {
+        const singleFileObj = {
+          id: 'single_file',
+          name: result.filename,
+          size: result.decryptedBuffer?.byteLength || 0,
+          buffer: result.decryptedBuffer,
+          contentType: result.contentType,
+        }
+        setUnlockedFiles([singleFileObj])
+        setStatus({ type: 'success', msg: 'File decrypted client-side and ready to view/download.' })
+
+        // Auto-open single file in DRM Viewer if viewOption is open
+        if (result.viewOption === 'open') {
+          setActiveDrmFile({
+            name: result.filename,
+            buffer: result.decryptedBuffer,
+            contentType: result.contentType
+          })
+        }
+      }
+    } finally {
+      setIsExtracting(false)
+    }
+  }
+
+  const handleOpenDrmViewer = async (file) => {
+    let buf = file.buffer
+    if (!buf && file.entry) {
+      buf = await file.entry.async('arraybuffer')
+    }
+    setActiveDrmFile({
+      name: file.name,
+      buffer: buf,
+      contentType: file.contentType,
+      isText: file.isText,
+      textContent: file.textContent
+    })
+  }
+
+  const handleDownloadSingle = async (file) => {
+    setDownloadingFileId(file.id)
+    try {
+      if (file.isFullZip || file.buffer) {
+        triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
+      } else if (file.entry) {
+        const fileBuf = await file.entry.async('arraybuffer')
+        triggerDownload(fileBuf, file.name, 'application/octet-stream')
+      }
+    } catch (err) {
+      console.error('Download error:', err)
+      alert('Failed to download file.')
+    } finally {
+      setDownloadingFileId(null)
+    }
+  }
+
+  const handleDownloadAll = async () => {
+    const fullZip = unlockedFiles.find(f => f.isFullZip)
+    if (fullZip) {
+      triggerDownload(fullZip.buffer, fullZip.name, fullZip.contentType || 'application/zip')
+      return
+    }
+    for (const f of unlockedFiles) {
+      await handleDownloadSingle(f)
+    }
+  }
+
+  const handleValidate = async () => {
+    if (!email.trim() || !otp.trim()) {
+      setStatus({ type: 'error', msg: 'Please enter both your email address and OTP code.' })
+      return
+    }
+
+    setIsDownloading(true)
+    setStatus({ type: 'success', msg: 'Validating OTP and securing files...' })
+    setDecryptedText('')
+
+    try {
+      const { pinParam, fileIdParam, keyParam } = getKeysFromUrl()
+      // For email mode: pass file_id as the pin lookup (backend accepts both)
+      const lookupPin = pinParam || fileIdParam || pin || ''
+
+      // cfValidateOtp(pin, email, otp, keyFromHash, onProgress, token)
+      const result = await cfValidateOtp(
+        lookupPin.trim(),
+        email.trim(),
+        otp.trim(),
+        keyParam,
+        (percent, stage) => {
+          setStatus({ type: 'success', msg: `${stage} (${percent}%)` })
+        },
+        turnstileToken
+      )
+
+      setIsValidated(true)
+      await handleDecryptedResult(result)
+    } catch (err) {
+      console.error(err)
+      setStatus({ type: 'error', msg: err.message || 'OTP validation failed. Make sure the link is correct.' })
+    } finally {
+      setIsDownloading(false)
+    }
+  }
+
+  const handleResend = async () => {
+    if (!email.trim()) {
+      setStatus({ type: 'error', msg: 'Please enter your email address first to resend OTP.' })
+      return
+    }
+
+    setStatus({ type: 'success', msg: 'Resending OTP...' })
+
+    try {
+      const { pinParam, fileIdParam } = getKeysFromUrl()
+      const lookupPin = pinParam || fileIdParam || pin || ''
+
+      // cfResendOtp(pin, email, shareUrl, turnstileToken)
+      await cfResendOtp(lookupPin.trim(), email.trim(), window.location.href, turnstileToken)
+      setStatus({ type: 'success', msg: `A fresh OTP code has been sent to ${email}.` })
+    } catch (err) {
+      setStatus({ type: 'error', msg: err.message || 'Resend request failed.' })
+    }
+  }
+
+  const handleDownload = () => {
+    handleValidate()
+  }
+
+  const handleGetFilesByPin = async () => {
+    if (!pin.trim()) {
+      setStatus({ type: 'error', msg: 'Please enter your PIN code.' })
+      return
+    }
+
+    setIsDownloading(true)
+    setStatus({ type: 'success', msg: 'Retrieving and decrypting secure package...' })
+    setDecryptedText('')
+
+    try {
+      const { keyParam } = getKeysFromUrl()
+      const keyToUse = keyParam || pin.trim()
+      if (!keyToUse) {
+        throw new Error('Please enter a valid PIN or use the full link.')
+      }
+
+      // cfReceive(pin, keyToUse, onProgress)
+      const result = await cfReceive(
+        pin.trim(),
+        keyToUse,
+        (percent, stage) => {
+          setStatus({ type: 'success', msg: `${stage} (${percent}%)` })
+        }
+      )
+
+      await handleDecryptedResult(result)
+    } catch (err) {
+      console.error(err)
+      setStatus({ type: 'error', msg: err.message || 'Invalid PIN or Decryption Key mismatch.' })
+    } finally {
+      setIsDownloading(false)
+    }
+  }
+
+  return (
+    <div className={styles.page}>
+      <Header />
+      <main className={styles.main}>
+
+        {/* ── Top Hero ── */}
+        <div className={styles.heroRow}>
+          <div className={styles.heroTitles}>
+            <h1 className={styles.heroTitle}>Securely Receive Files</h1>
+            <h2 className={styles.heroSub}>
+              Enter your OTP or PIN code to verify<br />and download.
+            </h2>
+          </div>
+          <div className={styles.heroLogo}>
+            <img src="/sharemate-logo.png" alt="Sharemate" className={styles.logoImg} />
+          </div>
+        </div>
+
+        {/* ── Main Receive Card (Glassmorphism) ── */}
+        <div className={styles.card}>
+          {/* Card Header */}
+          <div className={styles.cardHeader}>
+            <div className={styles.headerLeft}>
+              <h2 className={styles.cardTitle}>Receive File</h2>
+              <p className={styles.cardSub}>Verify your identity to unlock</p>
+            </div>
+            <button className={styles.clearBtn} onClick={handleClear} type="button">
+              Clear
+            </button>
+          </div>
+
+          {/* Delivery Method Pills Bar */}
+          <div className={styles.methodBar}>
+            {METHODS.map(m => (
+              <button
+                key={m}
+                type="button"
+                className={`${styles.methodBtn} ${method === m ? styles.methodActive : ''}`}
+                onClick={() => {
+                  setMethod(m)
+                  setStatus(null)
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
+          {/* Status Message */}
+          {status && (
+            <div className={status.type === 'error' ? styles.errorMsg : styles.successMsg}>
+              {status.msg}
+            </div>
+          )}
+
+          {/* ──────── TAB 1: EMAIL ──────── */}
+          {method === 'Email' && (
+            <>
+              {/* Your Email Address */}
+              <div className={styles.inputGroup}>
+                <label className={styles.fieldLabel}>Your Email Address</label>
+                <input
+                  className={styles.textInput}
+                  type="email"
+                  placeholder="someone@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                />
+              </div>
+
+              {/* Your OTP */}
+              <div className={styles.inputGroup}>
+                <label className={styles.fieldLabel}>Your OTP</label>
+                <input
+                  className={styles.textInput}
+                  type="text"
+                  placeholder="Enter OTP (e.g. 849201)"
+                  value={otp}
+                  onChange={e => setOtp(e.target.value)}
+                />
+              </div>
+
+              {/* Captcha Card */}
+              <div className={styles.captchaCard}>
+                <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
+                <p className={styles.captchaSub}>
+                  Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
+                </p>
+              </div>
+
+              {/* Action Buttons Row */}
+              <div className={styles.emailActionRow}>
+                <button
+                  type="button"
+                  className={styles.validateBtn}
+                  onClick={handleValidate}
+                >
+                  Validate
+                </button>
+                <button
+                  type="button"
+                  className={styles.downloadBtn}
+                  onClick={handleDownload}
+                  disabled={isDownloading}
+                >
+                  {isDownloading ? 'Downloading...' : 'Download File'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.resendBtn}
+                  onClick={handleResend}
+                >
+                  Resend
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* ──────── TAB 2: PIN ──────── */}
+          {method === 'PIN' && (
+            <>
+              <div className={styles.inputGroup}>
+                <label className={styles.fieldLabel}>Enter PIN (5-10 Digits)</label>
+                <input
+                  className={`${styles.textInput} ${styles.pinInput}`}
+                  type="text"
+                  placeholder="......."
+                  value={pin}
+                  onChange={e => setPin(e.target.value.replace(/[^0-9]/g, ''))}
+                  maxLength={10}
+                />
+              </div>
+
+              <div className={styles.pinActionRow}>
+                <button
+                  type="button"
+                  className={styles.getFilesBtn}
+                  onClick={handleGetFilesByPin}
+                  disabled={isDownloading}
+                >
+                  {isDownloading ? 'Retrieving...' : 'Get Files'}
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* ──────── TAB 3: TELEGRAM ──────── */}
+          {method === 'Telegram' && (
+            <div className={styles.telegramBox}>
+              <div className={styles.telegramIconCircle}>
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+              </div>
+              <h3 className={styles.telegramTitle}>Telegram Retrieval</h3>
+              <p className={styles.telegramSub}>Under Synchronization</p>
+              <div className={styles.telegramCard}>
+                We&apos;re re-linking our bot&apos;s secure retrieval nodes to ensure faster file delivery. We&apos;ll be back online momentarily!
+              </div>
+            </div>
+          )}
+          {/* Unlocked Files List */}
+          {unlockedFiles.length > 0 && (
+            <div style={{ marginTop: '24px', padding: '24px', background: 'rgba(255, 255, 255, 0.45)', borderRadius: '24px', border: '1.5px solid rgba(255, 255, 255, 0.8)', boxSizing: 'border-box' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#eafbe7', border: '1.5px solid #81c784', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2e7d32', fontWeight: 'bold' }}>
+                    ✓
+                  </div>
+                  <div>
+                    <h4 style={{ margin: 0, color: 'var(--color-orchid)', fontWeight: '800', fontSize: '16px' }}>Package Unlocked &amp; Decrypted</h4>
+                    <span style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.8 }}>
+                      {unlockedFiles.length > 1 ? `${unlockedFiles.filter(f => !f.isFullZip).length} files ready for secure download` : '1 file ready for secure download'}
+                    </span>
+                  </div>
+                </div>
+
+                {unlockedFiles.some(f => f.isFullZip) && viewModePolicy !== 'open' && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadAll}
+                    style={{
+                      background: 'var(--color-orchid)',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: 'var(--radius-pill)',
+                      padding: '10px 20px',
+                      cursor: 'pointer',
+                      fontSize: '13.5px',
+                      fontWeight: '700',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 4px 12px rgba(170, 96, 200, 0.3)',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Download All (.zip)
+                  </button>
+                )}
+              </div>
+
+              {/* Individual File Items */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {unlockedFiles.map((file) => (
+                  <div
+                    key={file.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 18px',
+                      background: file.isFullZip ? 'rgba(170, 96, 200, 0.12)' : 'rgba(255, 255, 255, 0.5)',
+                      border: file.isFullZip ? '1.5px solid rgba(170, 96, 200, 0.35)' : '1px solid rgba(255, 255, 255, 0.7)',
+                      borderRadius: '16px',
+                      gap: '12px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <span style={{ fontSize: '18px', flexShrink: 0 }}>{file.isFullZip ? '📦' : '📄'}</span>
+                      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                        <span style={{ fontSize: '13.5px', fontWeight: '700', color: 'var(--color-orchid)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {file.isFullZip ? `[Full Archive] ${file.name}` : file.name}
+                        </span>
+                        <span style={{ fontSize: '11px', color: 'var(--color-orchid)', opacity: 0.7 }}>
+                          {formatSize(file.size)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDrmViewer(file)}
+                        style={{
+                          background: 'rgba(170, 96, 200, 0.15)',
+                          color: 'var(--color-orchid)',
+                          border: '1.5px solid var(--color-orchid)',
+                          borderRadius: 'var(--radius-pill)',
+                          padding: '8px 14px',
+                          cursor: 'pointer',
+                          fontSize: '12px',
+                          fontWeight: '700',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          transition: 'all 0.2s'
+                        }}
+                        title="View with DRM protection"
+                      >
+                        👁️ View {viewModePolicy === 'open' && '(DRM)'}
+                      </button>
+
+                      {viewModePolicy !== 'open' && (
+                        <button
+                          type="button"
+                          disabled={downloadingFileId === file.id}
+                          onClick={() => handleDownloadSingle(file)}
+                          style={{
+                            background: file.isFullZip ? 'var(--color-orchid)' : 'white',
+                            color: file.isFullZip ? 'white' : 'var(--color-orchid)',
+                            border: file.isFullZip ? 'none' : '1.5px solid var(--color-orchid)',
+                            borderRadius: 'var(--radius-pill)',
+                            padding: '8px 16px',
+                            cursor: 'pointer',
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            transition: 'all 0.2s'
+                          }}
+                        >
+                          {downloadingFileId === file.id ? 'Extracting...' : (
+                            <>
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                              </svg>
+                              Download
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Decrypted Code/Text Reader Container */}
+          {decryptedText && (
+            <div style={{ marginTop: '24px', background: '#090d16', borderRadius: '24px', border: '1.5px solid rgba(255, 255, 255, 0.15)', overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 22px', background: 'rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', flexWrap: 'wrap', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '16px' }}>📄</span>
+                  <h4 style={{ margin: 0, color: '#c084fc', fontWeight: 'bold', fontSize: '14.5px', fontFamily: 'monospace' }}>
+                    {decryptedFilename} ({decryptedText.split('\n').length} lines)
+                  </h4>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {viewModePolicy !== 'open' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([decryptedText], { type: 'text/plain;charset=utf-8' })
+                        const u = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = u
+                        a.download = decryptedFilename || 'text_snippet.txt'
+                        document.body.appendChild(a)
+                        a.click()
+                        document.body.removeChild(a)
+                        URL.revokeObjectURL(u)
+                      }}
+                      style={{
+                        background: 'rgba(168, 85, 247, 0.18)',
+                        border: '1.5px solid rgba(168, 85, 247, 0.45)',
+                        color: '#c084fc',
+                        borderRadius: '8px',
+                        padding: '6px 14px',
+                        cursor: 'pointer',
+                        fontSize: '12.5px',
+                        fontWeight: 'bold',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        transition: 'all 0.2s'
+                      }}
+                      title="Download as a .txt file"
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      Download .txt
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDrmViewer({ name: decryptedFilename, isText: true, textContent: decryptedText })}
+                      style={{
+                        background: 'rgba(168, 85, 247, 0.18)',
+                        border: '1.5px solid rgba(168, 85, 247, 0.45)',
+                        color: '#c084fc',
+                        borderRadius: '8px',
+                        padding: '6px 14px',
+                        cursor: 'pointer',
+                        fontSize: '12.5px',
+                        fontWeight: 'bold',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      🔒 DRM View Shield
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(decryptedText)
+                      setCopiedText(true)
+                      setTimeout(() => setCopiedText(false), 2000)
+                    }}
+                    style={{
+                      background: '#a855f7',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '6px 14px',
+                      cursor: 'pointer',
+                      fontSize: '12.5px',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    {copiedText ? (
+                      <>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        <span>✓ Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>Copy Code</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              <div style={{ display: 'flex', maxHeight: '420px', overflow: 'auto', background: '#07090e', fontFamil: 'monospace' }}>
+                <div style={{ padding: '16px 12px 16px 16px', background: 'rgba(0, 0, 0, 0.4)', color: '#475569', textAlign: 'right', userSelect: 'none', fontSize: '12.5px', fontFamily: 'monospace', borderRight: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                  {decryptedText.split('\n').map((_, i) => (
+                    <div key={i} style={{ lineHeight: '1.6' }}>{i + 1}</div>
+                  ))}
+                </div>
+                <pre style={{
+                  flex: 1,
+                  padding: '16px 20px',
+                  margin: 0,
+                  color: '#e2e8f0',
+                  fontSize: '13.5px',
+                  fontFamily: "'JetBrains Mono', 'Fira Code', 'Consolas', monospace",
+                  whiteSpace: 'pre',
+                  lineHeight: '1.6',
+                  tabSize: 4,
+                  overflowX: 'auto'
+                }}>
+                  {decryptedText}
+                </pre>
+              </div>
+            </div>
+          )}
+
+        </div>
+      </main>
+
+      {/* ── DRM Viewer Modal Overlay ── */}
+      {activeDrmFile && (
+        <DrmViewer
+          file={activeDrmFile}
+          watermarkText={watermarkPolicy ? (email || pin || 'SHAREMATE USER') : ''}
+          blockScreenshots={blockScreenshotsPolicy}
+          allowCopy={true}
+          remainingViews={remainingViews}
+          onClose={() => {
+            setActiveDrmFile(null)
+            setRemainingViews(prev => (prev !== null && prev > 0 ? prev - 1 : 0))
+          }}
+        />
+      )}
+
+      <Footer />
+    </div>
+  )
+}

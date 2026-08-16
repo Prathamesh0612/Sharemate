@@ -1,0 +1,46 @@
+# ── Node / Vite ─────────────────────────────────────────────────────────────
+node_modules/
+dist/
+.vite/
+.mingit/
+*.local
+
+# ── Cloudflare Workers ───────────────────────────────────────────────────────
+.wrangler/
+.dev.vars          # ← LOCAL secrets only — NEVER commit
+
+# ── Environment / Secrets ────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+SHAREMATE_SECRETS.txt   # ← your secrets file — NEVER commit
+*.secret
+*.key
+*.pem
+
+# ── OS junk ─────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Editor ──────────────────────────────────────────────────────────────────
+.vscode/settings.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# ── Logs ────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# ── Build / Deploy ──────────────────────────────────────────────────────────
+.vercel
+build/
+
+# ── Archive (old code — keep locally, don't push) ───────────────────────────
+_archive/SHAREMATE_SECRETS.txt
+_archive/old-flask-backend/
+_archive/old-html-frontend/

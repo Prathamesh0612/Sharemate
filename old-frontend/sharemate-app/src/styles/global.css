@@ -1,0 +1,89 @@
+/* ─── Sharemate Global Design System ─── */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,300;0,400;0,600;0,700;0,800;1,600&display=swap');
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  /* Brand Colors */
+  --color-bg:             #ffdfef;      /* Main page background – soft pink */
+  --color-bg-light:       #fce8f4;      /* Slightly lighter pink */
+  --color-plum:           #d69ade;      /* Header pill background */
+  --color-orchid:         #aa60c8;      /* Primary accent / active state */
+  --color-orchid-dark:    #9147ad;      /* Hover / darker accent */
+  --color-orchid-faint:   rgba(170, 96, 200, 0.12);
+  --color-thistle:        #eabde6;      /* Card backgrounds */
+  --color-thistle-soft:   rgba(234, 189, 230, 0.30);
+  --color-thistle-glass:  rgba(230, 199, 214, 0.30);
+  --color-white:          #ffffff;
+  --color-footer-bg:      #8a3f9e;      /* Footer dark purple */
+  --color-green-accent:   #a3ff69;      /* Support button accent */
+  --color-green-light:    #ebffdf;      /* Support pill background */
+
+  /* Typography */
+  --font-main: 'Noto Sans', Arial, sans-serif;
+
+  /* Spacing */
+  --radius-pill:   50px;
+  --radius-card:   24px;
+  --radius-card-lg: 44px;
+
+  /* Transitions */
+  --transition: 0.2s ease;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--color-bg);
+  color: var(--color-orchid);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: var(--font-main);
+  cursor: pointer;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+input, textarea {
+  font-family: var(--font-main);
+}
+
+/* ─── Shared Page Layout ─── */
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg);
+}
+
+.page-content {
+  flex: 1;
+  padding: 40px 60px;
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* ─── Card Glassmorphism ─── */
+.card {
+  backdrop-filter: blur(13.6px);
+  -webkit-backdrop-filter: blur(13.6px);
+  border-radius: var(--radius-card-lg);
+  background-color: var(--color-thistle-glass);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+}
