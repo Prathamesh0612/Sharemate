@@ -234,7 +234,7 @@ export default function Donate() {
         <button
           type="button"
           className={styles.backBtn}
-          onClick={() => navigate('/send')}
+          onClick={() => navigate('/upload')}
         >
           <ArrowLeft size={16} />
           <span>Back to Sharing</span>

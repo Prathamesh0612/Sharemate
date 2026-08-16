@@ -2,7 +2,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import styles from './Header.module.css'
 
 const NAV_ITEMS = [
-  { label: 'Send',     path: '/send' },
+  { label: 'Send',     path: '/upload' },
   { label: 'Receive',  path: '/receive' },
   { label: 'Connect',  path: '/connect' },
   { label: 'Services', path: '/service' },
@@ -20,7 +20,9 @@ export default function Header() {
       </h3>
       <nav className={styles.nav}>
         {NAV_ITEMS.map(({ label, path }) => {
-          const isActive = pathname === path || (path === '/connect' && pathname.startsWith('/connect'))
+          const isActive = pathname === path || 
+            (path === '/upload' && (pathname === '/upload' || pathname === '/send')) ||
+            (path === '/connect' && pathname.startsWith('/connect'))
           return (
             <button
               key={label}
@@ -40,7 +42,7 @@ export default function Header() {
       </nav>
       <button
         className={styles.getStarted}
-        onClick={() => navigate('/send')}
+        onClick={() => navigate('/upload')}
       >
         Get Started
       </button>

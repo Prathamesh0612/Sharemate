@@ -74,8 +74,8 @@ export default function About() {
           <h2 className={styles.ctaTitle}>Ready to Start Sharing?</h2>
           <p className={styles.ctaSub}>It takes less than a minute no account required.</p>
           <div className={styles.ctaBtns}>
-            <button className={styles.ctaPrimary} onClick={() => navigate('/send')}>
-              Share a File Now
+            <button className={styles.ctaPrimary} onClick={() => navigate('/upload')}>
+              Start Sharing Now
             </button>
             <button className={styles.ctaOutline} onClick={() => navigate('/service')}>
               Explore all features

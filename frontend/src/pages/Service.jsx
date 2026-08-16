@@ -87,8 +87,8 @@ export default function Service() {
         <section className={styles.ctaSection}>
           <h2 className={styles.ctaTitle}>Experience the Future of Sharing.</h2>
           <p className={styles.ctaSub}>Simple, Secure, and Ready When You Are.</p>
-          <button className={styles.ctaBtn} onClick={() => navigate('/send')}>
-            Share a File Now
+          <button className={styles.ctaBtn} onClick={() => navigate('/upload')}>
+            Start Sharing Now →
           </button>
         </section>
 
