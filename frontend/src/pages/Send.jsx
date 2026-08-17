@@ -161,9 +161,30 @@ export default function Send() {
       alert('Please enter text to encrypt.')
       return
     }
-    if (method === 'Email' && !recipient.trim()) {
-      alert('Please enter a recipient email address.')
-      return
+    let parsedEmails = []
+    if (method === 'Email') {
+      if (!recipient.trim()) {
+        alert('Please enter a recipient email address.')
+        return
+      }
+      // Robust email regex: local@domain.tld (min 2-char TLD, allows + and . in local)
+      const emailRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9._%+\-]*[a-zA-Z0-9])?@[a-zA-Z0-9](?:[a-zA-Z0-9\-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9\-]*[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/
+      parsedEmails = recipient
+        .split(/[,;\s]+/)
+        .map(e => e.trim())
+        .filter(Boolean)
+
+      if (parsedEmails.length === 0) {
+        alert('Please enter a valid recipient email address.')
+        return
+      }
+
+      for (const singleEmail of parsedEmails) {
+        if (!emailRegex.test(singleEmail)) {
+          alert(`Invalid email address format: "${singleEmail}". Please enter a valid email (e.g. user@example.com).`)
+          return
+        }
+      }
     }
 
     if (requiresTurnstile && !turnstileToken) {
@@ -191,7 +212,7 @@ export default function Send() {
         res = await cfUploadText({
           text,
           deliveryMode,
-          recipientEmails: method === 'Email' ? [recipient.trim()] : [],
+          recipientEmails: parsedEmails,
           expirySeconds,
           maxDownloads: Number(accessLimit),
           viewOption: linkPolicy === 'Download' ? 'download' : 'open',
@@ -210,7 +231,7 @@ export default function Send() {
         res = await cfUpload({
           files,
           deliveryMode,
-          recipientEmails: method === 'Email' ? [recipient.trim()] : [],
+          recipientEmails: parsedEmails,
           expirySeconds,
           maxDownloads: Number(accessLimit),
           viewOption: linkPolicy === 'Download' ? 'download' : 'open',

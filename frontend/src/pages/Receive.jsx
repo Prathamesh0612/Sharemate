@@ -288,10 +288,38 @@ export default function Receive() {
     }
   }
 
+  // Helper: check if file type supports inline viewing
+  const isViewableFile = (fileName) => {
+    const ext = (fileName || '').split('.').pop().toLowerCase()
+    const viewableExts = [
+      'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp',
+      'mp4', 'webm', 'mov', 'ogg', 'mkv',
+      'mp3', 'wav', 'm4a', 'aac', 'flac',
+      'pdf',
+      'txt', 'text', 'js', 'jsx', 'ts', 'tsx', 'py', 'json', 'html', 'htm', 'css', 'scss',
+      'md', 'markdown', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'sql', 'sh',
+      'yaml', 'yml', 'xml', 'env', 'log', 'ini', 'csv'
+    ]
+    return viewableExts.includes(ext)
+  }
+
   const handleOpenDrmViewer = async (file) => {
     if (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) {
       setStatus({ type: 'error', msg: 'View limit reached! You cannot view this file anymore.' })
       return
+    }
+
+    // View follows same session lock policy as download
+    if (file.isFullZip) {
+      setStatus({ type: 'error', msg: 'Cannot preview full ZIP archive. Use individual file view instead.' })
+      return
+    }
+    if (isZipDownloaded) {
+      setStatus({ type: 'error', msg: 'ZIP was downloaded this session. Re-enter PIN to view individual files.' })
+      return
+    }
+    if (Object.keys(downloadedFilesMap).length > 0 && !downloadedFilesMap[file.id]) {
+      // Individual mode active, but this specific file hasn't been touched — allow view
     }
 
     let buf = file.buffer
@@ -801,29 +829,32 @@ export default function Receive() {
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenDrmViewer(file)}
-                        disabled={remainingViews !== null && remainingViews <= 0}
-                        style={{
-                          background: 'rgba(170, 96, 200, 0.15)',
-                          color: 'var(--color-orchid)',
-                          border: '1.5px solid var(--color-orchid)',
-                          borderRadius: 'var(--radius-pill)',
-                          padding: '8px 14px',
-                          cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
-                          opacity: (remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
-                          fontSize: '12px',
-                          fontWeight: '700',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          transition: 'all 0.2s'
-                        }}
-                        title="View with DRM protection"
-                      >
-                        {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : `👁️ View ${viewModePolicy === 'open' ? '(DRM)' : ''}`}
-                      </button>
+                      {/* View button: only for non-ZIP viewable files, follows session lock policy */}
+                      {!file.isFullZip && isViewableFile(file.name) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDrmViewer(file)}
+                          disabled={(remainingViews !== null && remainingViews <= 0) || isZipDownloaded}
+                          style={{
+                            background: 'rgba(170, 96, 200, 0.15)',
+                            color: 'var(--color-orchid)',
+                            border: '1.5px solid var(--color-orchid)',
+                            borderRadius: 'var(--radius-pill)',
+                            padding: '8px 14px',
+                            cursor: (remainingViews !== null && remainingViews <= 0) || isZipDownloaded ? 'not-allowed' : 'pointer',
+                            opacity: (remainingViews !== null && remainingViews <= 0) || isZipDownloaded ? 0.5 : 1,
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            transition: 'all 0.2s'
+                          }}
+                          title="View with DRM protection"
+                        >
+                          {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : (isZipDownloaded ? '🔒 Locked' : `👁️ View ${viewModePolicy === 'open' ? '(DRM)' : ''}`)}
+                        </button>
+                      )}
 
                       {viewModePolicy !== 'open' && (
                         <button

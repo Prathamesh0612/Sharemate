@@ -494,11 +494,21 @@ export function buildShareUrl(pin, key, mode = '', file_id = '') {
 // WEB CRYPTO API HELPERS (built into all modern browsers)
 // ============================================================
 
-// ── Utility: Generate a custom-length PIN for encryption ────────────────────
+// ── Utility: Generate a custom-length PIN for encryption (crypto-secure) ────
 export function generatePinForEncryption(length = 8) {
-  const min = Math.pow(10, length - 1);
-  const max = Math.pow(10, length) - 1;
-  return Math.floor(min + Math.random() * (max - min + 1)).toString();
+  let result = '';
+  while (result.length < length) {
+    const bytes = new Uint8Array(length * 2);
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) {
+      if (b < 250 && result.length < length) {
+        const start = result.length === 0 ? 1 : 0; // first digit 1-9
+        const val = (b % (result.length === 0 ? 9 : 10)) + start;
+        result += val;
+      }
+    }
+  }
+  return result;
 }
 
 async function deriveKey(password, salt) {

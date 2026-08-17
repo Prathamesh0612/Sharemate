@@ -355,6 +355,21 @@ const Receive = () => {
         ? (senderEmail ? `${senderEmail} • Confidential` : 'Confidential • Sharemate')
         : null;
 
+    // Helper: check if file type supports inline viewing
+    const isViewableFile = (fileName) => {
+        const ext = (fileName || '').split('.').pop().toLowerCase();
+        const viewableExts = [
+            'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp',
+            'mp4', 'webm', 'mov', 'ogg', 'mkv',
+            'mp3', 'wav', 'm4a', 'aac', 'flac',
+            'pdf',
+            'txt', 'text', 'js', 'jsx', 'ts', 'tsx', 'py', 'json', 'html', 'htm', 'css', 'scss',
+            'md', 'markdown', 'c', 'cpp', 'h', 'java', 'rs', 'go', 'sql', 'sh',
+            'yaml', 'yml', 'xml', 'env', 'log', 'ini', 'csv'
+        ];
+        return viewableExts.includes(ext);
+    };
+
     // Anti-screenshot: inject CSS into main doc when viewing
     const applyDrmToDocument = useCallback((enable) => {
         const existing = document.getElementById('__page-drm');
@@ -892,15 +907,24 @@ const Receive = () => {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-2 flex-shrink-0">
-                                        {viewMode === 'open' ? (
+                                        {/* View button: only for non-ZIP viewable file types, follows session lock policy */}
+                                        {!file.isFullZip && isViewableFile(file.file_name) && (
                                             <button
-                                                onClick={() => handleAccess(file)}
-                                                disabled={remainingViews !== null && remainingViews <= 0}
-                                                className={`p-2 rounded-lg transition-all flex-shrink-0 bg-white/5 text-gray-400 hover:text-white ${colors.btnHover}`}
+                                                onClick={() => {
+                                                    if (isZipDownloaded) {
+                                                        setError('ZIP was downloaded this session. Re-enter PIN to view individual files.');
+                                                        return;
+                                                    }
+                                                    handleAccess({ ...file, _viewOnly: true });
+                                                }}
+                                                disabled={(remainingViews !== null && remainingViews <= 0) || isZipDownloaded}
+                                                className={`p-2 rounded-lg transition-all flex-shrink-0 ${(remainingViews !== null && remainingViews <= 0) || isZipDownloaded ? 'bg-white/5 text-gray-600 cursor-not-allowed' : `bg-white/5 text-gray-400 hover:text-white ${colors.btnHover}`}`}
+                                                title="View file"
                                             >
-                                                <Eye size={16} />
+                                                {isZipDownloaded ? <Lock size={16} /> : <Eye size={16} />}
                                             </button>
-                                        ) : (
+                                        )}
+                                        {viewMode !== 'open' && (
                                             <button
                                                 onClick={() => handleAccess(file)}
                                                 disabled={isExhausted || isDling}
