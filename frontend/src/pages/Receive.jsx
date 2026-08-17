@@ -72,7 +72,8 @@ export default function Receive() {
       turnstileRef.current.innerHTML = ''
       try {
         localWidgetId = window.turnstile.render(turnstileRef.current, {
-          sitekey: '1x00000000000000000000AA', // Mock or production sitekey retrieved dynamically
+          sitekey: '0x4AAAAAADW1ZGdGr1xg-L7l',
+          theme: 'light',
           callback: (token) => setTurnstileToken(token),
           'expired-callback': () => setTurnstileToken(null),
           'error-callback': () => setTurnstileToken(null)
@@ -343,6 +344,11 @@ export default function Receive() {
       return
     }
 
+    if (requiresTurnstile && !turnstileToken) {
+      setStatus({ type: 'error', msg: 'Please complete the security captcha verification before validating.' })
+      return
+    }
+
     setIsDownloading(true)
     setStatus({ type: 'success', msg: 'Validating OTP and securing files...' })
     setDecryptedText('')
@@ -378,6 +384,11 @@ export default function Receive() {
   const handleResend = async () => {
     if (!email.trim()) {
       setStatus({ type: 'error', msg: 'Please enter your email address first to resend OTP.' })
+      return
+    }
+
+    if (requiresTurnstile && !turnstileToken) {
+      setStatus({ type: 'error', msg: 'Please complete the security captcha verification before resending OTP.' })
       return
     }
 
@@ -518,12 +529,17 @@ export default function Receive() {
               </div>
 
               {/* Captcha Card */}
-              <div className={styles.captchaCard}>
-                <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
-                <p className={styles.captchaSub}>
-                  Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
-                </p>
-              </div>
+              {requiresTurnstile && (
+                <div className={styles.captchaCard}>
+                  <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
+                  <p className={styles.captchaSub}>
+                    Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '14px', minHeight: '65px' }}>
+                    <div ref={turnstileRef} id="receive-turnstile-widget" />
+                  </div>
+                </div>
+              )}
 
               {/* Action Buttons Row */}
               <div className={styles.emailActionRow}>

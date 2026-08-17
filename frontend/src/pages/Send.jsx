@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'react-qr-code'
 import Header from '../components/Header'
@@ -30,6 +30,71 @@ export default function Send() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const fileInputRef = useRef(null)
+
+  // Turnstile security verification
+  const [turnstileToken, setTurnstileToken] = useState(null)
+  const [turnstileLoaded, setTurnstileLoaded] = useState(false)
+  const [turnstileWidgetId, setTurnstileWidgetId] = useState(null)
+  const turnstileRef = useRef(null)
+
+  const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  const requiresTurnstile = !isLocal && method === 'Email'
+
+  // Turnstile widget loader
+  useEffect(() => {
+    if (!requiresTurnstile) {
+      setTurnstileToken(null)
+      if (turnstileWidgetId && window.turnstile) {
+        try { window.turnstile.remove(turnstileWidgetId) } catch (e) { }
+        setTurnstileWidgetId(null)
+      }
+      return
+    }
+
+    if (!window.turnstile) {
+      if (!document.getElementById('cloudflare-turnstile-script')) {
+        const script = document.createElement('script')
+        script.id = 'cloudflare-turnstile-script'
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        script.async = true
+        script.defer = true
+        script.onload = () => setTurnstileLoaded(true)
+        document.body.appendChild(script)
+      } else {
+        setTurnstileLoaded(true)
+      }
+    } else {
+      setTurnstileLoaded(true)
+    }
+  }, [requiresTurnstile])
+
+  // Render Turnstile widget inside dedicated box
+  useEffect(() => {
+    let localWidgetId = null
+    if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
+      turnstileRef.current.innerHTML = ''
+      try {
+        localWidgetId = window.turnstile.render(turnstileRef.current, {
+          sitekey: '0x4AAAAAADW1ZGdGr1xg-L7l',
+          theme: 'light',
+          callback: (token) => setTurnstileToken(token),
+          'expired-callback': () => setTurnstileToken(null),
+          'error-callback': () => setTurnstileToken(null)
+        })
+        setTurnstileWidgetId(localWidgetId)
+      } catch (e) {
+        console.error('Failed to render Turnstile widget:', e)
+      }
+    }
+
+    return () => {
+      if (localWidgetId && window.turnstile) {
+        try { window.turnstile.remove(localWidgetId) } catch (e) { }
+        setTurnstileWidgetId(null)
+        setTurnstileToken(null)
+      }
+    }
+  }, [turnstileLoaded, requiresTurnstile])
 
   // Advance Security state
   const [otpLength, setOtpLength] = useState('6')
@@ -94,6 +159,11 @@ export default function Send() {
       return
     }
 
+    if (requiresTurnstile && !turnstileToken) {
+      alert('Please complete the security captcha verification before uploading.')
+      return
+    }
+
     setIsUploading(true)
     setErrorMsg('')
     setUploadProgress(0)
@@ -123,6 +193,7 @@ export default function Send() {
           otpLength: Number(otpLength),
           otpType: otpType.toLowerCase(),
           oneDownloadPerDevice: method === 'QR' ? oneDownloadPerDevice : false,
+          turnstileToken,
           onProgress: (percent, stage) => {
             setUploadProgress(percent);
             setUploadStage(stage);
@@ -141,6 +212,7 @@ export default function Send() {
           otpLength: Number(otpLength),
           otpType: otpType.toLowerCase(),
           oneDownloadPerDevice: method === 'QR' ? oneDownloadPerDevice : false,
+          turnstileToken,
           onProgress: (percent, stage) => {
             setUploadProgress(percent);
             setUploadStage(stage);
@@ -371,12 +443,17 @@ export default function Send() {
               )}
 
               {/* Captcha Card */}
-              <div className={styles.captchaCard}>
-                <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
-                <p className={styles.captchaSub}>
-                  Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
-                </p>
-              </div>
+              {requiresTurnstile && (
+                <div className={styles.captchaCard}>
+                  <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
+                  <p className={styles.captchaSub}>
+                    Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '14px', minHeight: '65px' }}>
+                    <div ref={turnstileRef} id="send-turnstile-widget" />
+                  </div>
+                </div>
+              )}
 
               {/* Action Row */}
               <div className={styles.actionRow}>

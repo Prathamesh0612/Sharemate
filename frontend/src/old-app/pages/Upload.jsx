@@ -149,7 +149,7 @@ const Upload = () => {
             turnstileRef.current.innerHTML = '';
             try {
                 localWidgetId = window.turnstile.render(turnstileRef.current, {
-                    sitekey: limits?.turnstileSiteKey || '1x00000000000000000000AA',
+                    sitekey: limits?.turnstileSiteKey || '0x4AAAAAADW1ZGdGr1xg-L7l',
                     callback: (token) => {
                         setTurnstileToken(token);
                     },
