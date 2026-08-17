@@ -308,6 +308,12 @@ export default function Receive() {
   }
 
   const handleDownloadSingle = async (file) => {
+    // If this is the full ZIP archive entry, treat it exactly like handleDownloadAll
+    if (file.isFullZip) {
+      await handleDownloadAll()
+      return
+    }
+
     if (isZipDownloaded) {
       setStatus({ type: 'error', msg: 'Full ZIP archive was already downloaded in this session. Please re-enter your PIN above to download individual files.' })
       return
@@ -345,7 +351,7 @@ export default function Receive() {
       }
 
       // 3. Trigger local file extraction/download
-      if (file.isFullZip || file.buffer) {
+      if (file.buffer) {
         triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
       } else if (file.entry) {
         const fileBuf = await file.entry.async('arraybuffer')

@@ -632,6 +632,12 @@ const Receive = () => {
             }
         }
 
+        // If this is the full ZIP archive entry, treat it exactly like handleDownloadAll
+        if (file.isFullZip) {
+            await handleDownloadAll();
+            return;
+        }
+
         if (isZipDownloaded) {
             setError('Full ZIP archive was already downloaded in this session. Please re-enter your PIN above to download individual files.');
             return;
@@ -669,8 +675,8 @@ const Receive = () => {
                 }
             }
 
-            // Case 1: Download full ZIP or single file
-            if (file.file_id === 'file' || file.isFullZip) {
+            // Case 1: Download single file (decrypted buffer directly)
+            if (file.file_id === 'file') {
                 if (decryptedBufferRef.current) {
                     triggerDownload(decryptedBufferRef.current, originalFilenameRef.current, contentTypeRef.current);
                     setAccessCounts(prev => ({ ...prev, [file.file_id]: (prev[file.file_id] || 0) + 1 }));
