@@ -374,7 +374,7 @@ export async function cfDeleteUpload(deleteToken) {
 // ============================================================
 async function downloadAndDecrypt(data, keyFromHash, onProgress) {
   const { uploadType, iv, salt, viewOption, blockScreenshots, watermark,
-    filename, contentType } = data;
+    filename, contentType, downloadsRemaining, maxDownloads, downloadCount, expiresAt } = data;
 
   // Derive AES key from the password (from URL hash) + salt from server
   onProgress(20, 'Deriving decryption key...');
@@ -393,6 +393,7 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
       type: 'text', text,
       filename: filename || 'text_snippet.txt',
       viewOption, blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+      downloadsRemaining, maxDownloads, downloadCount, expiresAt
     };
   }
 
