@@ -31,6 +31,7 @@ export default function Receive() {
   const [blockScreenshotsPolicy, setBlockScreenshotsPolicy] = useState(false)
   const [watermarkPolicy, setWatermarkPolicy] = useState(false)
   const [remainingViews, setRemainingViews] = useState(null)
+  const [sessionDownloadedId, setSessionDownloadedId] = useState(null) // null | 'all' | 'text' | fileId
   const turnstileRef = useRef(null)
 
   // Auto-detect environments for turnstile captcha bypass
@@ -99,6 +100,7 @@ export default function Receive() {
     setPin('')
     setStatus(null)
     setIsValidated(false)
+    setSessionDownloadedId(null)
   }
 
   // Helper: Extract PIN/file_id from query string and Key from URL hash
@@ -156,6 +158,7 @@ export default function Receive() {
   }
 
   const handleDecryptedResult = async (result) => {
+    setSessionDownloadedId(null)
     if (result.viewOption) setViewModePolicy(result.viewOption)
     if (result.blockScreenshots) setBlockScreenshotsPolicy(true)
     if (result.watermark) setWatermarkPolicy(true)
@@ -297,12 +300,20 @@ export default function Receive() {
       return
     }
 
+    if (sessionDownloadedId) {
+      setStatus({ type: 'error', msg: '1 download allowed per PIN session. Please re-enter your PIN above to download another file.' })
+      return
+    }
+
     setDownloadingFileId(file.id)
     try {
-      // 1. Immediately update remaining count in real time
+      // 1. Mark this session as used for this specific file
+      setSessionDownloadedId(file.id)
+
+      // 2. Immediately update remaining count in real time
       setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
 
-      // 2. Report download consumption to backend
+      // 3. Report download consumption to backend
       const targetPin = activeLookupPin || pin
       if (targetPin) {
         cfConsumeDownload({ pin: targetPin, count: 1 })
@@ -314,7 +325,7 @@ export default function Receive() {
           .catch(err => console.warn('Could not record download on backend:', err))
       }
 
-      // 3. Trigger local file extraction/download
+      // 4. Trigger local file extraction/download
       if (file.isFullZip || file.buffer) {
         triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
       } else if (file.entry) {
@@ -335,16 +346,21 @@ export default function Receive() {
       return
     }
 
-    // Downloading the full package/zip counts as 1 package download
-    const countToConsume = 1
+    if (sessionDownloadedId) {
+      setStatus({ type: 'error', msg: '1 download allowed per PIN session. Please re-enter your PIN above to download again.' })
+      return
+    }
 
-    // 1. Immediately decrement in real time
-    setRemainingViews(prev => (prev !== null ? Math.max(0, prev - countToConsume) : null))
+    // 1. Mark this session as used for all
+    setSessionDownloadedId('all')
 
-    // 2. Report consumption to backend
+    // 2. Immediately decrement in real time
+    setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
+
+    // 3. Report consumption to backend
     const targetPin = activeLookupPin || pin
     if (targetPin) {
-      cfConsumeDownload({ pin: targetPin, count: countToConsume })
+      cfConsumeDownload({ pin: targetPin, count: 1 })
         .then(res => {
           if (res && res.downloadsRemaining !== undefined) {
             setRemainingViews(res.downloadsRemaining)
@@ -663,10 +679,10 @@ export default function Receive() {
                           background: remainingViews === 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(170, 96, 200, 0.15)',
                           border: remainingViews === 0 ? '1.2px solid rgba(239, 68, 68, 0.45)' : '1.2px solid rgba(170, 96, 200, 0.45)',
                           color: remainingViews === 0 ? '#ef4444' : 'var(--color-orchid)',
-                          padding: '3px 10px',
+                          padding: '3px 12px',
                           borderRadius: 'var(--radius-pill)',
                           fontSize: '11.5px',
-                          fontWeight: '700',
+                          fontWeight: '800',
                           letterSpacing: '0.2px'
                         }}>
                           <span>{remainingViews === 0 ? '🔒' : (viewModePolicy === 'open' ? '👁️' : '📥')}</span>
@@ -674,8 +690,12 @@ export default function Receive() {
                         </span>
                       )}
                     </div>
-                    <span style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.8 }}>
-                      {unlockedFiles.length > 1 ? `${unlockedFiles.filter(f => !f.isFullZip).length} files ready for secure download` : '1 file ready for secure download'}
+                    <span style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.85, fontWeight: '600' }}>
+                      {sessionDownloadedId
+                        ? '🔒 1/1 download used for this session • Re-enter PIN above for next download'
+                        : (unlockedFiles.length > 1
+                          ? `${unlockedFiles.filter(f => !f.isFullZip).length} files available • 1 download per PIN session`
+                          : '1 file ready for download (1 session quota)')}
                     </span>
                   </div>
                 </div>
@@ -683,16 +703,16 @@ export default function Receive() {
                 {unlockedFiles.some(f => f.isFullZip) && viewModePolicy !== 'open' && (
                   <button
                     type="button"
-                    disabled={remainingViews !== null && remainingViews <= 0}
+                    disabled={(remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all')}
                     onClick={handleDownloadAll}
                     style={{
-                      background: (remainingViews !== null && remainingViews <= 0) ? 'rgba(170, 96, 200, 0.4)' : 'var(--color-orchid)',
+                      background: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 'rgba(170, 96, 200, 0.35)' : 'var(--color-orchid)',
                       color: 'white',
                       border: 'none',
                       borderRadius: 'var(--radius-pill)',
                       padding: '10px 20px',
-                      cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
-                      opacity: (remainingViews !== null && remainingViews <= 0) ? 0.6 : 1,
+                      cursor: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 'not-allowed' : 'pointer',
+                      opacity: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 0.6 : 1,
                       fontSize: '13.5px',
                       fontWeight: '700',
                       display: 'flex',
@@ -707,7 +727,13 @@ export default function Receive() {
                       <polyline points="7 10 12 15 17 10"></polyline>
                       <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
-                    {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : 'Download All (.zip)'}
+                    {(remainingViews !== null && remainingViews <= 0)
+                      ? '🔒 Limit Reached'
+                      : (sessionDownloadedId === 'all'
+                        ? '✓ ZIP Downloaded'
+                        : (sessionDownloadedId
+                          ? '🔒 Re-enter PIN'
+                          : 'Download All (.zip)'))}
                   </button>
                 )}
               </div>
@@ -734,8 +760,8 @@ export default function Receive() {
                         <span style={{ fontSize: '13.5px', fontWeight: '700', color: 'var(--color-orchid)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {file.isFullZip ? `[Full Archive] ${file.name}` : file.name}
                         </span>
-                        <span style={{ fontSize: '11px', color: 'var(--color-orchid)', opacity: 0.7 }}>
-                          {formatSize(file.size)}
+                        <span style={{ fontSize: '11px', color: sessionDownloadedId === file.id ? '#10b981' : 'var(--color-orchid)', opacity: sessionDownloadedId === file.id ? 1 : 0.75, fontWeight: sessionDownloadedId === file.id ? '700' : '500' }}>
+                          {formatSize(file.size)} • {sessionDownloadedId === file.id ? '✓ Downloaded in this session' : (sessionDownloadedId ? '🔒 Re-enter PIN to download' : '1 session download credit')}
                         </span>
                       </div>
                     </div>
@@ -768,7 +794,7 @@ export default function Receive() {
                       {viewModePolicy !== 'open' && (
                         <button
                           type="button"
-                          disabled={downloadingFileId === file.id || (remainingViews !== null && remainingViews <= 0)}
+                          disabled={downloadingFileId === file.id || (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id)}
                           onClick={() => handleDownloadSingle(file)}
                           style={{
                             background: file.isFullZip ? 'var(--color-orchid)' : 'white',
@@ -776,8 +802,8 @@ export default function Receive() {
                             border: file.isFullZip ? 'none' : '1.5px solid var(--color-orchid)',
                             borderRadius: 'var(--radius-pill)',
                             padding: '8px 16px',
-                            cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
-                            opacity: (remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
+                            cursor: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id) ? 'not-allowed' : 'pointer',
+                            opacity: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id) ? 0.5 : 1,
                             fontSize: '12px',
                             fontWeight: '700',
                             display: 'flex',
@@ -786,22 +812,67 @@ export default function Receive() {
                             transition: 'all 0.2s'
                           }}
                         >
-                          {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : (downloadingFileId === file.id ? 'Extracting...' : (
-                            <>
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                                <polyline points="7 10 12 15 17 10"></polyline>
-                                <line x1="12" y1="15" x2="12" y2="3"></line>
-                              </svg>
-                              Download
-                            </>
-                          ))}
+                          {(remainingViews !== null && remainingViews <= 0)
+                            ? '🔒 Limit Reached'
+                            : (sessionDownloadedId === file.id
+                              ? '✓ Downloaded'
+                              : (sessionDownloadedId
+                                ? '🔒 Re-enter PIN'
+                                : (downloadingFileId === file.id ? 'Extracting...' : (
+                                  <>
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                      <polyline points="7 10 12 15 17 10"></polyline>
+                                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                                    </svg>
+                                    Download
+                                  </>
+                                ))))}
                         </button>
                       )}
                     </div>
                   </div>
                 ))}
               </div>
+
+              {/* Next Session Guidance Banner */}
+              {sessionDownloadedId && remainingViews !== null && remainingViews > 0 && (
+                <div style={{ marginTop: '18px', padding: '14px 20px', background: 'rgba(170, 96, 200, 0.12)', border: '1.5px solid rgba(170, 96, 200, 0.35)', borderRadius: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span style={{ fontSize: '20px' }}>⚡</span>
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: '800', color: 'var(--color-orchid)' }}>
+                        Session Download Completed!
+                      </div>
+                      <div style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.85, marginTop: '2px' }}>
+                        You have <strong>{remainingViews}</strong> downloads remaining. Enter your PIN above to unlock the next download session.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnlockedFiles([])
+                      setDecryptedText('')
+                      setStatus({ type: 'success', msg: `Please enter your PIN code (${remainingViews} downloads remaining).` })
+                      window.scrollTo({ top: 0, behavior: 'smooth' })
+                    }}
+                    style={{
+                      background: 'var(--color-orchid)',
+                      color: 'white',
+                      border: 'none',
+                      borderRadius: 'var(--radius-pill)',
+                      padding: '8px 18px',
+                      fontSize: '12.5px',
+                      fontWeight: '800',
+                      cursor: 'pointer',
+                      boxShadow: '0 4px 12px rgba(170, 96, 200, 0.3)'
+                    }}
+                  >
+                    Re-enter PIN for Next File ➔
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
