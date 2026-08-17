@@ -220,6 +220,7 @@ export default function Send() {
           watermark,
           otpLength: Number(otpLength),
           otpType: otpType.toLowerCase(),
+          pinLength: Number(pinLength) || 6,
           oneDownloadPerDevice: method === 'QR' ? oneDownloadPerDevice : false,
           turnstileToken,
           onProgress: (percent, stage) => {
@@ -239,6 +240,7 @@ export default function Send() {
           watermark,
           otpLength: Number(otpLength),
           otpType: otpType.toLowerCase(),
+          pinLength: Number(pinLength) || 6,
           oneDownloadPerDevice: method === 'QR' ? oneDownloadPerDevice : false,
           turnstileToken,
           onProgress: (percent, stage) => {
@@ -915,9 +917,9 @@ export default function Send() {
               <button
                 type="button"
                 className={styles.connectRoomBtn}
-                onClick={() => navigate('/connect/room')}
+                onClick={() => navigate('/connect')}
               >
-                Click Room Now
+                Create or Join Room Now
               </button>
             </div>
           )}

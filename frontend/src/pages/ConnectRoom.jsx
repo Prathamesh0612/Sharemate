@@ -257,36 +257,102 @@ export default function ConnectRoom() {
   useEffect(() => {
     if (!pin || !myName) return
 
-    const peerId = isCreator ? pin.replace(/\s+/g, '') : undefined
+    const cleanPin = pin.replace(/\s+/g, '')
+    const peerId = isCreator ? `sharemate_room_${cleanPin}` : undefined
     const peer = new Peer(peerId, {
       host: '0.peerjs.com',
       secure: true,
       port: 443,
-      path: '/'
+      path: '/',
+      debug: 2,
+      config: {
+        iceServers: [
+          // STUN servers for NAT discovery
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' },
+          { urls: 'stun:global.stun.twilio.com:3478' },
+          // Free TURN relay servers (Open Relay Project) for symmetric NAT / mobile carriers
+          {
+            urls: 'turn:openrelay.metered.ca:80',
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          },
+          {
+            urls: 'turn:openrelay.metered.ca:443',
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          },
+          {
+            urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+            username: 'openrelayproject',
+            credential: 'openrelayproject'
+          }
+        ]
+      }
     })
 
     peerRef.current = peer
+    let retryCount = 0
+    const MAX_RETRIES = 3
 
     peer.on('open', (id) => {
       if (isCreator) {
         setConnected(true)
-        addMsg({ type: 'system', text: `🟢 Chat room established! PIN is ${pin}.` })
+        addMsg({ type: 'system', text: `🟢 Live room active! 6-Digit PIN is ${pin}.` })
         startSessionTimer()
         peer.on('connection', (conn) => setupConnection(conn, true))
       } else {
-        const conn = peer.connect(pin.replace(/\s+/g, ''), { reliable: true })
-        setupConnection(conn, false)
+        const attemptConnect = () => {
+          const targetPeerId = `sharemate_room_${cleanPin}`
+          addMsg({ type: 'system', text: `🔄 Connecting to room...${retryCount > 0 ? ` (attempt ${retryCount + 1})` : ''}` })
+          const conn = peer.connect(targetPeerId, { reliable: true, serialization: 'binary' })
+
+          // If connection doesn't open within 8 seconds, retry
+          const connectTimeout = setTimeout(() => {
+            if (!conn.open && retryCount < MAX_RETRIES) {
+              retryCount++
+              addMsg({ type: 'system', text: `⏳ Connection slow, retrying...` })
+              conn.close()
+              attemptConnect()
+            } else if (!conn.open) {
+              addMsg({ type: 'system', text: `❌ Could not connect after ${MAX_RETRIES + 1} attempts. Check PIN and try again.` })
+            }
+          }, 8000)
+
+          conn.on('open', () => {
+            clearTimeout(connectTimeout)
+            retryCount = 0
+          })
+
+          setupConnection(conn, false)
+        }
+        attemptConnect()
       }
     })
 
     peer.on('error', (err) => {
       let customErr = err.message
       if (err.type === 'unavailable-id') {
-        customErr = 'PIN is already in use.'
+        customErr = 'This room PIN is currently in use. Please create a new PIN.'
       } else if (err.type === 'peer-unavailable') {
-        customErr = 'Room not found. Check the PIN and try again.'
+        customErr = 'Room not found. Make sure the host has the room open and PIN is correct.'
+      } else if (err.type === 'network') {
+        customErr = 'Network error. Check your internet connection and try again.'
+      } else if (err.type === 'disconnected') {
+        customErr = 'Lost connection to server. Attempting to reconnect...'
+        peer.reconnect()
       }
-      addMsg({ type: 'system', text: `⚠️ connection error: ${customErr}` })
+      addMsg({ type: 'system', text: `⚠️ Connection alert: ${customErr}` })
+    })
+
+    peer.on('disconnected', () => {
+      addMsg({ type: 'system', text: '⚠️ Disconnected from signaling server. Reconnecting...' })
+      setTimeout(() => {
+        if (!peer.destroyed) {
+          peer.reconnect()
+        }
+      }, 2000)
     })
 
     return () => {

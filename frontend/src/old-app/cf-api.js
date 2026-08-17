@@ -274,6 +274,28 @@ async function uploadSingleFile(file, opts, onProgress) {
 // ============================================================
 
 /**
+ * Returns a stable device ID for per-device download tracking.
+ * Falls back to in-memory ID if localStorage is blocked by Tracking Prevention.
+ */
+let memoryDeviceIdFallback = null;
+
+export function getOrCreateDeviceId() {
+  try {
+    let id = localStorage.getItem('sharemate_device_id');
+    if (!id) {
+      id = 'dev_' + (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2) + Date.now().toString(36));
+      localStorage.setItem('sharemate_device_id', id);
+    }
+    return id;
+  } catch (e) {
+    if (!memoryDeviceIdFallback) {
+      memoryDeviceIdFallback = 'dev_mem_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
+    }
+    return memoryDeviceIdFallback;
+  }
+}
+
+/**
  * Downloads and decrypts a file using a 6-digit PIN.
  * The decryption key MUST come from the URL hash (#key=...).
  *
@@ -604,7 +626,8 @@ export function triggerDownload(buffer, filename, contentType = 'application/oct
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Delay cleanup so mobile browsers finish the async download before revoking
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 
 function arrayBufferToBase64(buffer) {

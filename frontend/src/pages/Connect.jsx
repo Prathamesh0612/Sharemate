@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
@@ -10,6 +10,15 @@ export default function Connect() {
   const [view, setView] = useState('main') // 'main' | 'create' | 'join'
   const [joinPin, setJoinPin] = useState('')
   const [timeoutMins, setTimeoutMins] = useState(10)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const urlPin = params.get('pin')
+    if (urlPin) {
+      setJoinPin(urlPin.trim())
+      setView('join')
+    }
+  }, [])
 
   return (
     <div className={styles.page}>
@@ -47,7 +56,7 @@ export default function Connect() {
                 type="text"
                 value={displayName}
                 onChange={e => setDisplayName(e.target.value)}
-                placeholder=""
+                placeholder="e.g. Alex"
               />
             </div>
 
@@ -55,11 +64,11 @@ export default function Connect() {
             <div className={styles.roomOptions}>
               <button className={styles.roomCard} onClick={() => setView('create')}>
                 <h3>Create room</h3>
-                <p>Start a room and get a secure pin.</p>
+                <p>Start a room and get a secure 6-digit pin.</p>
               </button>
               <button className={styles.roomCard} onClick={() => setView('join')}>
                 <h3>Join room</h3>
-                <p>Enter the pin to join a room.</p>
+                <p>Enter the 6-digit pin to join a live room.</p>
               </button>
             </div>
           </div>
@@ -100,11 +109,12 @@ export default function Connect() {
                   alert('Please enter your name');
                   return;
                 }
-                const generatedPin = Math.floor(1000 + Math.random() * 9000).toString().split('').join(' ');
-                navigate('/connect/room', { state: { pin: generatedPin, name: displayName, isCreator: true, timeoutMins } });
+                const num = Math.floor(100000 + Math.random() * 900000).toString();
+                const generatedPin = num.split('').join(' ');
+                navigate('/connect/room', { state: { pin: generatedPin, name: displayName.trim(), isCreator: true, timeoutMins } });
               }}
             >
-              Generate Secure Pin
+              Generate Secure 6-Digit PIN
             </button>
           </div>
         )}
@@ -126,11 +136,11 @@ export default function Connect() {
                 />
               </div>
               <div className={styles.joinField}>
-                <label className={styles.fieldLabel}>Enter Room Pin</label>
+                <label className={styles.fieldLabel}>Enter Room PIN</label>
                 <input
                   className={styles.nameInput}
                   type="text"
-                  placeholder="7 3 4 9"
+                  placeholder="7 3 4 9 1 2"
                   value={joinPin}
                   onChange={e => setJoinPin(e.target.value)}
                 />
@@ -143,14 +153,15 @@ export default function Connect() {
                   alert('Please enter your name');
                   return;
                 }
-                if (!joinPin.trim()) {
-                  alert('Please enter a room PIN to join');
+                const cleanedPin = joinPin.replace(/[^0-9]/g, '');
+                if (!cleanedPin) {
+                  alert('Please enter the 6-digit room PIN to join');
                   return;
                 }
-                navigate('/connect/room', { state: { pin: joinPin.trim(), name: displayName, isCreator: false } });
+                navigate('/connect/room', { state: { pin: cleanedPin, name: displayName.trim(), isCreator: false } });
               }}
             >
-              Join Session
+              Join Live Session
             </button>
           </div>
         )}

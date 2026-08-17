@@ -287,6 +287,8 @@ async function uploadSingleFile(file, opts, onProgress) {
  * @param {function} onProgress  - Progress callback: (percent, stage) => void
  * @returns {Promise<{ filename: string, type: 'file'|'text', text?: string, viewOption: string, blockScreenshots: boolean, watermark: boolean }>}
  */
+let memoryDeviceIdFallback = null;
+
 export function getOrCreateDeviceId() {
   try {
     let id = localStorage.getItem('sharemate_device_id');
@@ -296,23 +298,27 @@ export function getOrCreateDeviceId() {
     }
     return id;
   } catch (e) {
-    return 'dev_fallback_' + Date.now();
+    if (!memoryDeviceIdFallback) {
+      memoryDeviceIdFallback = 'dev_mem_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
+    }
+    return memoryDeviceIdFallback;
   }
 }
 
 export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
-  if (!pin || !/^\d{4,12}$/.test(pin.trim())) throw new Error('Invalid PIN format. Must be a numeric PIN.');
+  const cleanPin = String(pin || '').trim();
+  if (!cleanPin || !/^\d{4,12}$/.test(cleanPin)) throw new Error('Invalid PIN format. Must be a numeric PIN (4-12 digits).');
 
   // STEP 1: Resolve PIN → get download URL + metadata
   onProgress(10, 'Validating PIN...');
   const deviceId = getOrCreateDeviceId();
-  const data = await cfFetch(`/api/resolve-pin/${pin.trim()}`, {
+  const data = await cfFetch(`/api/resolve-pin/${cleanPin}`, {
     headers: {
       'X-Device-Id': deviceId,
     }
   });
 
-  const keyToUse = keyFromHash || data.decryptionKey;
+  const keyToUse = keyFromHash || data.decryptionKey || cleanPin;
   if (!keyToUse) throw new Error('Missing decryption key for file.');
 
   return await downloadAndDecrypt(data, keyToUse, onProgress);
@@ -629,7 +635,9 @@ export function triggerDownload(buffer, filename, contentType = 'application/oct
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    try { URL.revokeObjectURL(url); } catch (e) {}
+  }, 15000);
 }
 
 function arrayBufferToBase64(buffer) {

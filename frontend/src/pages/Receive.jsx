@@ -680,14 +680,14 @@ export default function Receive() {
           {method === 'PIN' && (
             <>
               <div className={styles.inputGroup}>
-                <label className={styles.fieldLabel}>Enter PIN (5-10 Digits)</label>
+                <label className={styles.fieldLabel}>Enter Security PIN (4-12 Digits)</label>
                 <input
                   className={`${styles.textInput} ${styles.pinInput}`}
                   type="text"
-                  placeholder="......."
+                  placeholder="e.g. 849201"
                   value={pin}
                   onChange={e => setPin(e.target.value.replace(/[^0-9]/g, ''))}
-                  maxLength={10}
+                  maxLength={12}
                 />
               </div>
 
