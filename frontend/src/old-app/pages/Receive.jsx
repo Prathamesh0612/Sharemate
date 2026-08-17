@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import JSZip from 'jszip';
 
-import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits, triggerDownload } from '../cf-api';
+import { cfReceive, cfValidateOtp, cfResendOtp, getKeyFromUrlHash, cfGetLimits, triggerDownload, cfConsumeDownload } from '../cf-api';
 
 
 
@@ -115,7 +115,7 @@ const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCo
                         </div>
                         <div className="flex items-center gap-2 mt-1">
                             <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-widest">
-                                Session Access: {remainingCount} left
+                                Session Access: {remainingCount !== undefined ? `${remainingCount} left` : 'Active'}
                             </p>
                             <span className="text-[8px] text-gray-500 italic font-medium hidden sm:inline">
                                 (Screenshots blocked where supported; physical capture is still possible)
@@ -409,9 +409,18 @@ const Receive = () => {
         originalFilenameRef.current = result.filename;
         contentTypeRef.current = result.contentType;
 
-        // Reset errors and counts
+        // Reset errors and session tracking
         setFileErrors({});
         setAccessCounts({});
+        setDownloadedFilesMap({});
+        setIsZipDownloaded(false);
+        setIsSessionConsumed(false);
+
+        if (result.downloadsRemaining !== undefined && result.downloadsRemaining !== null) {
+            setRemainingViews(result.downloadsRemaining);
+        } else if (result.maxDownloads) {
+            setRemainingViews(Math.max(0, result.maxDownloads - (result.downloadCount || 0)));
+        }
 
         if (result.type === 'text') {
             const textObj = {
@@ -626,9 +635,43 @@ const Receive = () => {
             }
         }
 
+        if (isZipDownloaded) {
+            setError('Full ZIP archive was already downloaded in this session. Please re-enter your PIN above to download individual files.');
+            return;
+        }
+
+        if (downloadedFilesMap[file.file_id]) {
+            setError(`"${file.file_name}" has already been downloaded in this session. Re-enter your PIN above to download it again.`);
+            return;
+        }
+
+        if (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) {
+            setError('Download limit reached! No remaining downloads for this package.');
+            return;
+        }
+
         // Triggering download
         setActiveFileId(file.file_id);
         try {
+            // Mark this specific file as downloaded
+            setDownloadedFilesMap(prev => ({ ...prev, [file.file_id]: true }));
+
+            // Consume 1 quota for this package session if not yet consumed
+            if (!isSessionConsumed) {
+                setIsSessionConsumed(true);
+                setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null));
+                const targetPin = pinCode.trim() || searchParams.get('pin') || searchParams.get('id');
+                if (targetPin) {
+                    cfConsumeDownload({ pin: targetPin, count: 1 })
+                        .then(res => {
+                            if (res && res.downloadsRemaining !== undefined) {
+                                setRemainingViews(res.downloadsRemaining);
+                            }
+                        })
+                        .catch(err => console.warn('Could not record download on backend:', err));
+                }
+            }
+
             // Case 1: Download full ZIP or single file
             if (file.file_id === 'file' || file.isFullZip) {
                 if (decryptedBufferRef.current) {
@@ -654,18 +697,59 @@ const Receive = () => {
 
     const handleDownloadAll = async () => {
         if (files.length === 0 || isBulkActive) return;
+
+        if (isZipDownloaded) {
+            setError('ZIP archive has already been downloaded for this session. Re-enter PIN above to download again.');
+            return;
+        }
+
+        if (Object.keys(downloadedFilesMap).length > 0) {
+            setError('Individual file download mode is active for this session. ZIP download is disabled. Re-enter PIN to download full ZIP.');
+            return;
+        }
+
+        if (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) {
+            setError('Download limit reached! No remaining downloads for this package.');
+            return;
+        }
+
         setIsBulkActive(true);
         setError('');
+
+        setIsZipDownloaded(true);
+
+        if (!isSessionConsumed) {
+            setIsSessionConsumed(true);
+            setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null));
+            const targetPin = pinCode.trim() || searchParams.get('pin') || searchParams.get('id');
+            if (targetPin) {
+                cfConsumeDownload({ pin: targetPin, count: 1 })
+                    .then(res => {
+                        if (res && res.downloadsRemaining !== undefined) {
+                            setRemainingViews(res.downloadsRemaining);
+                        }
+                    })
+                    .catch(err => console.warn('Could not record download on backend:', err));
+            }
+        }
 
         // If there's a full ZIP option, download just that!
         const fullZipFile = files.find(f => f.isFullZip);
         if (fullZipFile) {
-            await handleAccess(fullZipFile);
+            if (decryptedBufferRef.current) {
+                triggerDownload(decryptedBufferRef.current, originalFilenameRef.current, contentTypeRef.current);
+            }
         } else {
-            // Otherwise, loop through all files (excluding text viewer if it's there)
+            // Otherwise, loop through all files
             for (const file of files) {
                 if (file.file_id !== 'text') {
-                    await handleAccess(file);
+                    if (file.zipEntry) {
+                        const blob = await file.zipEntry.async('blob');
+                        const arrayBuffer = await blob.arrayBuffer();
+                        triggerDownload(arrayBuffer, file.file_name, 'application/octet-stream');
+                    } else if (decryptedBufferRef.current) {
+                        triggerDownload(decryptedBufferRef.current, file.file_name, contentTypeRef.current);
+                    }
                 }
             }
         }
@@ -724,21 +808,42 @@ const Receive = () => {
                     <div className="flex items-center gap-3">
                         <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400"><CheckCircle size={18} /></div>
                         <div>
-                            <span className="block text-xs text-white font-bold leading-none">Access Granted</span>
-                            <span className="text-[10px] text-gray-500 uppercase font-black tracking-widest mt-1">
-                                {viewMode === 'open' ? 'View-Only Mode' : 'Download Mode'}
-                                {blockScreenshots && ' • 🔒 Screenshot Blocked'}
-                                {watermarkEnabled && ' • 💧 Watermarked'}
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="block text-xs text-white font-bold leading-none">Access Granted</span>
+                                {remainingViews !== null && (
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${remainingViews === 0 ? 'bg-red-500/20 text-red-400 border border-red-500/40' : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'}`}>
+                                        {remainingViews === 0 ? '🔒 Limit Reached' : `${remainingViews} Accesses Left`}
+                                    </span>
+                                )}
+                            </div>
+                            <span className="text-[10px] text-gray-500 uppercase font-black tracking-widest mt-1 block">
+                                {isZipDownloaded
+                                    ? '✓ Full ZIP downloaded for this session • Re-enter PIN to download again'
+                                    : (Object.keys(downloadedFilesMap).length > 0
+                                        ? `⚡ Individual Mode: ${Object.keys(downloadedFilesMap).length}/${files.filter(f => !f.isFullZip).length} files downloaded (ZIP locked)`
+                                        : (files.length > 1
+                                            ? '⚡ Download 1-by-1 (each file once) OR Download All (.zip)'
+                                            : (viewMode === 'open' ? 'View-Only Mode' : 'Download Mode')))}
                             </span>
                         </div>
                     </div>
                     {files.length > 1 && viewMode !== 'open' && (
                         <button
                             onClick={handleDownloadAll}
-                            disabled={isBulkActive}
-                            className={`flex items-center justify-center gap-2 px-4 py-2 text-[11px] font-black uppercase tracking-widest ${colors.dlAll} text-white rounded-xl shadow-lg transition-all active:scale-[0.98] disabled:opacity-50`}
+                            disabled={(remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isZipDownloaded || Object.keys(downloadedFilesMap).length > 0 || isBulkActive}
+                            className={`flex items-center justify-center gap-2 px-4 py-2 text-[11px] font-black uppercase tracking-widest ${colors.dlAll} text-white rounded-xl shadow-lg transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed`}
                         >
-                            {isBulkActive ? <><Loader2 size={13} className="animate-spin" /> Batch Active</> : <><Download size={13} /> Download All</>}
+                            {isBulkActive ? (
+                                <><Loader2 size={13} className="animate-spin" /> Batch Active</>
+                            ) : (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) ? (
+                                '🔒 Limit Reached'
+                            ) : isZipDownloaded ? (
+                                '✓ ZIP Downloaded'
+                            ) : Object.keys(downloadedFilesMap).length > 0 ? (
+                                '🔒 ZIP Locked'
+                            ) : (
+                                <><Download size={13} /> Download All (.zip)</>
+                            )}
                         </button>
                     )}
                 </div>
@@ -746,19 +851,18 @@ const Receive = () => {
                 {/* Info bar */}
                 <div className="flex items-center justify-between px-1 mb-1">
                     <span className="text-[10px] text-gray-400 font-black uppercase tracking-widest">
-                        {files.length > 1 ? 'Files' : 'Unlocked File'}
+                        {files.length > 1 ? `${files.filter(f => !f.isFullZip).length} Files Available` : 'Unlocked File'}
                     </span>
-                    <span className="text-[10px] text-gray-600 font-bold uppercase">
-                        Max {maxDownloads} {viewMode === 'open' ? 'Views' : 'Downloads'}
+                    <span className="text-[10px] text-gray-400 font-bold uppercase">
+                        {remainingViews !== null ? `${remainingViews} Total Accesses Remaining` : `Max ${maxDownloads} Downloads`}
                     </span>
                 </div>
 
                 {/* File rows */}
                 <div className="space-y-2">
                     {files.map((file, idx) => {
-                        const localCount = accessCounts[file.file_id] || 0;
-                        const remaining = Math.max(0, maxDownloads - (file.downloads + localCount));
-                        const isExhausted = remaining === 0;
+                        const isDownloadedInSession = Boolean(downloadedFilesMap[file.file_id]);
+                        const isExhausted = (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isDownloadedInSession || isZipDownloaded;
                         const fileError = fileErrors[file.file_id];
                         const isDling = activeFileId === file.file_id;
                         const isDownload = viewMode !== 'open';
@@ -767,26 +871,52 @@ const Receive = () => {
                             <div key={idx} className="rounded-2xl bg-white/5 border border-white/10 hover:border-white/20 transition-all overflow-hidden">
                                 <div className="flex items-center justify-between p-3">
                                     <div className="flex items-center gap-3 overflow-hidden">
-                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isExhausted ? 'bg-red-500/10 text-red-400' : colors.badge}`}>
+                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${isDownloadedInSession ? 'bg-emerald-500/20 text-emerald-400' : isExhausted ? 'bg-red-500/10 text-red-400' : colors.badge}`}>
                                             <FileIcon size={16} />
                                         </div>
                                         <div className="overflow-hidden">
                                             <p className="text-sm text-gray-200 truncate font-medium">{file.file_name}</p>
                                             <p className="text-[10px] text-gray-500">
                                                 {formatSize(file.size)} {' • '}
-                                                {isExhausted
+                                                {isDownloadedInSession
+                                                    ? <span className="text-emerald-400 font-semibold">✓ Downloaded (1/1 in this session)</span>
+                                                    : isZipDownloaded
+                                                    ? <span className="text-gray-400 font-semibold">🔒 Included in ZIP</span>
+                                                    : (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed)
                                                     ? <span className="text-red-400 font-semibold">Limit reached</span>
-                                                    : <span className="text-emerald-400">{remaining} {isDownload ? 'download' : 'view'}{remaining !== 1 ? 's' : ''} left</span>}
+                                                    : <span className="text-indigo-400">1 download allowed</span>}
                                             </p>
                                         </div>
                                     </div>
-                                    <button
-                                        onClick={() => handleAccess(file)}
-                                        disabled={isExhausted || isDling}
-                                        className={`p-2 rounded-lg transition-all flex-shrink-0 ${isExhausted ? 'bg-red-500/10 text-red-400 cursor-not-allowed' : isDling ? `${colors.btnActive}` : `bg-white/5 text-gray-400 hover:text-white ${colors.btnHover}`}`}
-                                    >
-                                        {isDling ? <Loader2 size={16} className="animate-spin" /> : isDownload ? <Download size={16} /> : <Eye size={16} />}
-                                    </button>
+                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                        {viewMode === 'open' ? (
+                                            <button
+                                                onClick={() => handleAccess(file)}
+                                                disabled={remainingViews !== null && remainingViews <= 0}
+                                                className={`p-2 rounded-lg transition-all flex-shrink-0 bg-white/5 text-gray-400 hover:text-white ${colors.btnHover}`}
+                                            >
+                                                <Eye size={16} />
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={() => handleAccess(file)}
+                                                disabled={isExhausted || isDling}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${isDownloadedInSession ? 'bg-emerald-500/20 text-emerald-400 cursor-not-allowed' : isZipDownloaded ? 'bg-white/5 text-gray-500 cursor-not-allowed' : isExhausted ? 'bg-red-500/10 text-red-400 cursor-not-allowed' : isDling ? `${colors.btnActive}` : `bg-white/10 text-white hover:bg-white/20`}`}
+                                            >
+                                                {isDling ? (
+                                                    <Loader2 size={14} className="animate-spin" />
+                                                ) : isDownloadedInSession ? (
+                                                    '✓ Downloaded'
+                                                ) : isZipDownloaded ? (
+                                                    '🔒 Re-enter PIN'
+                                                ) : isExhausted ? (
+                                                    '🔒 Limit'
+                                                ) : (
+                                                    <><Download size={14} /> Download</>
+                                                )}
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                                 {fileError && (
                                     <div className="flex items-center gap-2 px-3 py-2 bg-red-500/10 border-t border-red-500/20">
@@ -798,6 +928,31 @@ const Receive = () => {
                         );
                     })}
                 </div>
+
+                {/* Session Guidance Banner */}
+                {(isZipDownloaded || Object.keys(downloadedFilesMap).length > 0) && remainingViews !== null && remainingViews > 0 && (
+                    <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
+                        <div className="text-left">
+                            <p className="text-xs font-bold text-white">
+                                {isZipDownloaded ? 'ZIP Package Downloaded!' : `Individual Mode Active (${Object.keys(downloadedFilesMap).length}/${files.filter(f => !f.isFullZip).length} downloaded)`}
+                            </p>
+                            <p className="text-[11px] text-gray-400 mt-0.5">
+                                You have <strong className="text-indigo-300">{remainingViews}</strong> total downloads left. Re-enter your PIN above anytime to start a fresh download session.
+                            </p>
+                        </div>
+                        <button
+                            onClick={() => {
+                                setFiles([]);
+                                setIsValidated(false);
+                                setSuccessMsg(`Please enter your PIN code (${remainingViews} downloads remaining).`);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-bold shadow-lg shadow-indigo-500/20 transition-all flex-shrink-0"
+                        >
+                            Re-enter PIN for New Session ➔
+                        </button>
+                    </div>
+                )}
 
                 {/* Text Code Viewer if Text Snippet */}
                 {files.length === 1 && files[0].isText && files[0].textContent && (
