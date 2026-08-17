@@ -329,8 +329,8 @@ export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
  * @param {function} onProgress
  * @returns {Promise<object>}
  */
-export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}, token = null) {
-  if (!email || (!otp && !token)) throw new Error('Email and OTP are required.');
+export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = () => {}, bypassToken = null, turnstileToken = null) {
+  if (!email || (!otp && !bypassToken)) throw new Error('Email and OTP are required.');
 
   // Detect if the first arg is a UUID (file_id for email mode) or numeric PIN
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pin);
@@ -342,8 +342,9 @@ export async function cfValidateOtp(pin, email, otp, keyFromHash, onProgress = (
       // Send as file_id if it looks like a UUID, otherwise as pin
       ...(pin ? (isUuid ? { file_id: pin } : { pin: pin.trim() }) : {}),
       email: email.trim().toLowerCase(), 
-      otp: otp ? otp.trim().toUpperCase() : undefined,
-      token
+      otp: otp ? otp.trim() : undefined,
+      bypassToken: bypassToken || undefined,
+      turnstileToken: turnstileToken || undefined
     }),
   });
 

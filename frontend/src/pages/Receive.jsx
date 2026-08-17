@@ -431,7 +431,7 @@ export default function Receive() {
       const lookupPin = pinParam || fileIdParam || pin || ''
       setActiveLookupPin(lookupPin.trim())
 
-      // cfValidateOtp(pin, email, otp, keyFromHash, onProgress, token)
+      // cfValidateOtp(pin, email, otp, keyFromHash, onProgress, bypassToken, turnstileToken)
       const result = await cfValidateOtp(
         lookupPin.trim(),
         email.trim(),
@@ -440,6 +440,7 @@ export default function Receive() {
         (percent, stage) => {
           setStatus({ type: 'success', msg: `${stage} (${percent}%)` })
         },
+        null,
         turnstileToken
       )
 

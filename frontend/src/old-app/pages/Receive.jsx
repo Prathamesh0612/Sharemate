@@ -593,9 +593,17 @@ const Receive = () => {
         const keyFromHash = getKeyFromUrlHash();
 
         try {
-            const result = await cfValidateOtp(pinVal || null, senderEmail.trim(), otp.trim(), keyFromHash, (percent, stage) => {
-                setSuccessMsg(`Status: ${stage} (${percent}%)`);
-            });
+            const result = await cfValidateOtp(
+                pinVal || null,
+                senderEmail.trim(),
+                otp.trim(),
+                keyFromHash,
+                (percent, stage) => {
+                    setSuccessMsg(`Status: ${stage} (${percent}%)`);
+                },
+                null,
+                turnstileToken
+            );
 
             setIsValidated(true);
             setViewMode(result.viewOption);

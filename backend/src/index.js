@@ -715,9 +715,10 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400, requestId); }
 
-  const { pin, file_id, email, otp, token } = body;
+  const { pin, file_id, email, otp, token, bypassToken, turnstileToken } = body;
+  const actualBypassToken = bypassToken || (token && !token.startsWith('0.') && !token.includes('.') && token.length === 64 ? token : null);
   const lookupValue = pin || file_id;
-  if (!email || (!otp && !token)) return jsonError('Missing required fields: email, otp or token', 400, requestId);
+  if (!email || (!otp && !actualBypassToken)) return jsonError('Missing required fields: email and OTP code', 400, requestId);
   if (lookupValue && !LOOKUP_REGEX.test(lookupValue)) return jsonError('Invalid PIN or file ID format.', 400, requestId);
 
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
@@ -754,7 +755,6 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
     file = result.file;
   } else {
     // Lookup by email and OTP!
-    if (!otp) return jsonError('OTP is required.', 400, requestId);
     const { hashEmail } = await import('./crypto-utils.js');
     const recipient_email_hash = await hashEmail(normalizedEmail);
     const queryResult = await env.DB.prepare(`
@@ -764,9 +764,11 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
       LEFT JOIN storage_nodes sn ON f.node_id = sn.node_id
       WHERE f.is_deleted = 0 
         AND f.expires_at >= datetime('now')
-        AND f.recipient_email_hash = ?
+        AND (f.recipient_email_hash = ? OR f.recipient_emails LIKE ? OR f.recipient_emails LIKE ?)
+      ORDER BY f.created_at DESC
+      LIMIT 20
     `)
-    .bind(recipient_email_hash)
+    .bind(recipient_email_hash, `%"${normalizedEmail}"%`, `%${normalizedEmail}%`)
     .all();
 
     if (!queryResult.results || queryResult.results.length === 0) {
@@ -818,13 +820,14 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
 
   // Validate OTP (or secure token bypass)
   let isBypassed = false;
-  if (token) {
+  if (actualBypassToken) {
     const expectedBypassToken = await hashOtp('BYPASS', file.file_id + normalizedEmail, env.OTP_SECRET);
-    if (!await timingSafeEqual(token, expectedBypassToken)) {
+    if (await timingSafeEqual(actualBypassToken, expectedBypassToken)) {
+      isBypassed = true;
+    } else if (!otp) {
       await incrementOtpAttempts(env.DB, trackingKey, ipHash);
       return jsonError('Invalid or expired direct link. Please enter your email and OTP code.', 403, requestId);
     }
-    isBypassed = true;
   }
 
   if (!isBypassed) {
