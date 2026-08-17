@@ -31,7 +31,9 @@ export default function Receive() {
   const [blockScreenshotsPolicy, setBlockScreenshotsPolicy] = useState(false)
   const [watermarkPolicy, setWatermarkPolicy] = useState(false)
   const [remainingViews, setRemainingViews] = useState(null)
-  const [sessionDownloadedId, setSessionDownloadedId] = useState(null) // null | 'all' | 'text' | fileId
+  const [downloadedFilesMap, setDownloadedFilesMap] = useState({}) // { [fileId]: true }
+  const [isZipDownloaded, setIsZipDownloaded] = useState(false)
+  const [isSessionConsumed, setIsSessionConsumed] = useState(false)
   const turnstileRef = useRef(null)
 
   // Auto-detect environments for turnstile captcha bypass
@@ -100,7 +102,9 @@ export default function Receive() {
     setPin('')
     setStatus(null)
     setIsValidated(false)
-    setSessionDownloadedId(null)
+    setDownloadedFilesMap({})
+    setIsZipDownloaded(false)
+    setIsSessionConsumed(false)
   }
 
   // Helper: Extract PIN/file_id from query string and Key from URL hash
@@ -158,7 +162,9 @@ export default function Receive() {
   }
 
   const handleDecryptedResult = async (result) => {
-    setSessionDownloadedId(null)
+    setDownloadedFilesMap({})
+    setIsZipDownloaded(false)
+    setIsSessionConsumed(false)
     if (result.viewOption) setViewModePolicy(result.viewOption)
     if (result.blockScreenshots) setBlockScreenshotsPolicy(true)
     if (result.watermark) setWatermarkPolicy(true)
@@ -295,37 +301,43 @@ export default function Receive() {
   }
 
   const handleDownloadSingle = async (file) => {
-    if (remainingViews !== null && remainingViews <= 0) {
-      setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads for this package.' })
+    if (isZipDownloaded) {
+      setStatus({ type: 'error', msg: 'Full ZIP archive was already downloaded in this session. Please re-enter your PIN above to download individual files.' })
       return
     }
 
-    if (sessionDownloadedId) {
-      setStatus({ type: 'error', msg: '1 download allowed per PIN session. Please re-enter your PIN above to download another file.' })
+    if (downloadedFilesMap[file.id]) {
+      setStatus({ type: 'error', msg: `"${file.name}" has already been downloaded in this session. Re-enter your PIN above to download it again.` })
+      return
+    }
+
+    if (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) {
+      setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads for this package.' })
       return
     }
 
     setDownloadingFileId(file.id)
     try {
-      // 1. Mark this session as used for this specific file
-      setSessionDownloadedId(file.id)
+      // 1. Mark this specific file as downloaded (1/1 in this session)
+      setDownloadedFilesMap(prev => ({ ...prev, [file.id]: true }))
 
-      // 2. Immediately update remaining count in real time
-      setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
-
-      // 3. Report download consumption to backend
-      const targetPin = activeLookupPin || pin
-      if (targetPin) {
-        cfConsumeDownload({ pin: targetPin, count: 1 })
-          .then(res => {
-            if (res && res.downloadsRemaining !== undefined) {
-              setRemainingViews(res.downloadsRemaining)
-            }
-          })
-          .catch(err => console.warn('Could not record download on backend:', err))
+      // 2. Consume 1 quota for this package session if not yet consumed
+      if (!isSessionConsumed) {
+        setIsSessionConsumed(true)
+        setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
+        const targetPin = activeLookupPin || pin
+        if (targetPin) {
+          cfConsumeDownload({ pin: targetPin, count: 1 })
+            .then(res => {
+              if (res && res.downloadsRemaining !== undefined) {
+                setRemainingViews(res.downloadsRemaining)
+              }
+            })
+            .catch(err => console.warn('Could not record download on backend:', err))
+        }
       }
 
-      // 4. Trigger local file extraction/download
+      // 3. Trigger local file extraction/download
       if (file.isFullZip || file.buffer) {
         triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
       } else if (file.entry) {
@@ -341,32 +353,38 @@ export default function Receive() {
   }
 
   const handleDownloadAll = async () => {
-    if (remainingViews !== null && remainingViews <= 0) {
+    if (isZipDownloaded) {
+      setStatus({ type: 'error', msg: 'ZIP archive has already been downloaded for this session. Re-enter PIN above to download again.' })
+      return
+    }
+
+    if (Object.keys(downloadedFilesMap).length > 0) {
+      setStatus({ type: 'error', msg: 'Individual file download mode is active for this session. ZIP download is disabled. Re-enter PIN to download full ZIP.' })
+      return
+    }
+
+    if (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) {
       setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads for this package.' })
       return
     }
 
-    if (sessionDownloadedId) {
-      setStatus({ type: 'error', msg: '1 download allowed per PIN session. Please re-enter your PIN above to download again.' })
-      return
-    }
+    // 1. Mark ZIP as downloaded in this session
+    setIsZipDownloaded(true)
 
-    // 1. Mark this session as used for all
-    setSessionDownloadedId('all')
-
-    // 2. Immediately decrement in real time
-    setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
-
-    // 3. Report consumption to backend
-    const targetPin = activeLookupPin || pin
-    if (targetPin) {
-      cfConsumeDownload({ pin: targetPin, count: 1 })
-        .then(res => {
-          if (res && res.downloadsRemaining !== undefined) {
-            setRemainingViews(res.downloadsRemaining)
-          }
-        })
-        .catch(err => console.warn('Could not record download on backend:', err))
+    // 2. Consume 1 quota for this package session if not yet consumed
+    if (!isSessionConsumed) {
+      setIsSessionConsumed(true)
+      setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
+      const targetPin = activeLookupPin || pin
+      if (targetPin) {
+        cfConsumeDownload({ pin: targetPin, count: 1 })
+          .then(res => {
+            if (res && res.downloadsRemaining !== undefined) {
+              setRemainingViews(res.downloadsRemaining)
+            }
+          })
+          .catch(err => console.warn('Could not record download on backend:', err))
+      }
     }
 
     // 3. Trigger download of full zip or all individual files
@@ -691,11 +709,13 @@ export default function Receive() {
                       )}
                     </div>
                     <span style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.85, fontWeight: '600' }}>
-                      {sessionDownloadedId
-                        ? '🔒 1/1 download used for this session • Re-enter PIN above for next download'
-                        : (unlockedFiles.length > 1
-                          ? `${unlockedFiles.filter(f => !f.isFullZip).length} files available • 1 download per PIN session`
-                          : '1 file ready for download (1 session quota)')}
+                      {isZipDownloaded
+                        ? '✓ Full ZIP package downloaded for this session • Re-enter PIN above to download again'
+                        : (Object.keys(downloadedFilesMap).length > 0
+                          ? `⚡ Individual Mode: ${Object.keys(downloadedFilesMap).length}/${unlockedFiles.filter(f => !f.isFullZip).length} files downloaded (ZIP locked for this session)`
+                          : (unlockedFiles.length > 1
+                            ? '⚡ Download 1-by-1 (each file once) OR Download All (.zip)'
+                            : '1 file ready for secure download'))}
                     </span>
                   </div>
                 </div>
@@ -703,16 +723,16 @@ export default function Receive() {
                 {unlockedFiles.some(f => f.isFullZip) && viewModePolicy !== 'open' && (
                   <button
                     type="button"
-                    disabled={(remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all')}
+                    disabled={(remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isZipDownloaded || Object.keys(downloadedFilesMap).length > 0}
                     onClick={handleDownloadAll}
                     style={{
-                      background: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 'rgba(170, 96, 200, 0.35)' : 'var(--color-orchid)',
+                      background: (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isZipDownloaded || Object.keys(downloadedFilesMap).length > 0 ? 'rgba(170, 96, 200, 0.35)' : 'var(--color-orchid)',
                       color: 'white',
                       border: 'none',
                       borderRadius: 'var(--radius-pill)',
                       padding: '10px 20px',
-                      cursor: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 'not-allowed' : 'pointer',
-                      opacity: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== 'all') ? 0.6 : 1,
+                      cursor: (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isZipDownloaded || Object.keys(downloadedFilesMap).length > 0 ? 'not-allowed' : 'pointer',
+                      opacity: (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || isZipDownloaded || Object.keys(downloadedFilesMap).length > 0 ? 0.6 : 1,
                       fontSize: '13.5px',
                       fontWeight: '700',
                       display: 'flex',
@@ -727,12 +747,12 @@ export default function Receive() {
                       <polyline points="7 10 12 15 17 10"></polyline>
                       <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
-                    {(remainingViews !== null && remainingViews <= 0)
+                    {(remainingViews !== null && remainingViews <= 0 && !isSessionConsumed)
                       ? '🔒 Limit Reached'
-                      : (sessionDownloadedId === 'all'
+                      : (isZipDownloaded
                         ? '✓ ZIP Downloaded'
-                        : (sessionDownloadedId
-                          ? '🔒 Re-enter PIN'
+                        : (Object.keys(downloadedFilesMap).length > 0
+                          ? '🔒 ZIP Locked'
                           : 'Download All (.zip)'))}
                   </button>
                 )}
@@ -760,8 +780,8 @@ export default function Receive() {
                         <span style={{ fontSize: '13.5px', fontWeight: '700', color: 'var(--color-orchid)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {file.isFullZip ? `[Full Archive] ${file.name}` : file.name}
                         </span>
-                        <span style={{ fontSize: '11px', color: sessionDownloadedId === file.id ? '#10b981' : 'var(--color-orchid)', opacity: sessionDownloadedId === file.id ? 1 : 0.75, fontWeight: sessionDownloadedId === file.id ? '700' : '500' }}>
-                          {formatSize(file.size)} • {sessionDownloadedId === file.id ? '✓ Downloaded in this session' : (sessionDownloadedId ? '🔒 Re-enter PIN to download' : '1 session download credit')}
+                        <span style={{ fontSize: '11px', color: downloadedFilesMap[file.id] ? '#10b981' : 'var(--color-orchid)', opacity: downloadedFilesMap[file.id] ? 1 : 0.75, fontWeight: downloadedFilesMap[file.id] ? '700' : '500' }}>
+                          {formatSize(file.size)} • {downloadedFilesMap[file.id] ? '✓ Downloaded (1/1 in this session)' : (isZipDownloaded ? '🔒 Included in downloaded ZIP' : '1 download allowed')}
                         </span>
                       </div>
                     </div>
@@ -794,7 +814,7 @@ export default function Receive() {
                       {viewModePolicy !== 'open' && (
                         <button
                           type="button"
-                          disabled={downloadingFileId === file.id || (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id)}
+                          disabled={downloadingFileId === file.id || (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || Boolean(downloadedFilesMap[file.id]) || isZipDownloaded}
                           onClick={() => handleDownloadSingle(file)}
                           style={{
                             background: file.isFullZip ? 'var(--color-orchid)' : 'white',
@@ -802,8 +822,8 @@ export default function Receive() {
                             border: file.isFullZip ? 'none' : '1.5px solid var(--color-orchid)',
                             borderRadius: 'var(--radius-pill)',
                             padding: '8px 16px',
-                            cursor: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id) ? 'not-allowed' : 'pointer',
-                            opacity: (remainingViews !== null && remainingViews <= 0) || (sessionDownloadedId !== null && sessionDownloadedId !== file.id) ? 0.5 : 1,
+                            cursor: (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || Boolean(downloadedFilesMap[file.id]) || isZipDownloaded ? 'not-allowed' : 'pointer',
+                            opacity: (remainingViews !== null && remainingViews <= 0 && !isSessionConsumed) || Boolean(downloadedFilesMap[file.id]) || isZipDownloaded ? 0.5 : 1,
                             fontSize: '12px',
                             fontWeight: '700',
                             display: 'flex',
@@ -812,11 +832,11 @@ export default function Receive() {
                             transition: 'all 0.2s'
                           }}
                         >
-                          {(remainingViews !== null && remainingViews <= 0)
+                          {(remainingViews !== null && remainingViews <= 0 && !isSessionConsumed)
                             ? '🔒 Limit Reached'
-                            : (sessionDownloadedId === file.id
+                            : (downloadedFilesMap[file.id]
                               ? '✓ Downloaded'
-                              : (sessionDownloadedId
+                              : (isZipDownloaded
                                 ? '🔒 Re-enter PIN'
                                 : (downloadingFileId === file.id ? 'Extracting...' : (
                                   <>
@@ -836,16 +856,16 @@ export default function Receive() {
               </div>
 
               {/* Next Session Guidance Banner */}
-              {sessionDownloadedId && remainingViews !== null && remainingViews > 0 && (
+              {(isZipDownloaded || Object.keys(downloadedFilesMap).length > 0) && remainingViews !== null && remainingViews > 0 && (
                 <div style={{ marginTop: '18px', padding: '14px 20px', background: 'rgba(170, 96, 200, 0.12)', border: '1.5px solid rgba(170, 96, 200, 0.35)', borderRadius: '18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <span style={{ fontSize: '20px' }}>⚡</span>
                     <div>
                       <div style={{ fontSize: '13px', fontWeight: '800', color: 'var(--color-orchid)' }}>
-                        Session Download Completed!
+                        {isZipDownloaded ? 'ZIP Package Downloaded!' : `Individual Mode Active (${Object.keys(downloadedFilesMap).length}/${unlockedFiles.filter(f => !f.isFullZip).length} downloaded)`}
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.85, marginTop: '2px' }}>
-                        You have <strong>{remainingViews}</strong> downloads remaining. Enter your PIN above to unlock the next download session.
+                        You have <strong>{remainingViews}</strong> total downloads left. Re-enter your PIN above anytime to start a fresh download session.
                       </div>
                     </div>
                   </div>
@@ -869,7 +889,7 @@ export default function Receive() {
                       boxShadow: '0 4px 12px rgba(170, 96, 200, 0.3)'
                     }}
                   >
-                    Re-enter PIN for Next File ➔
+                    Re-enter PIN for New Session ➔
                   </button>
                 </div>
               )}
