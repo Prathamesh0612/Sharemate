@@ -242,13 +242,11 @@ export async function saveFile(db, fileData) {
 }
 
 /**
- * Checks if a specific device has already downloaded a file,
- * and records the download if not already present.
+ * Checks if a specific device has already downloaded a file (read-only).
  */
-export async function checkAndRecordDeviceDownload(db, file_id, device_id) {
+export async function checkDeviceDownloadAllowed(db, file_id, device_id) {
   if (!device_id) return { allowed: true };
 
-  // Ensure table exists
   try {
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS file_device_downloads (
@@ -269,11 +267,40 @@ export async function checkAndRecordDeviceDownload(db, file_id, device_id) {
     return { allowed: false, error: 'This file has already been downloaded on this device.' };
   }
 
+  return { allowed: true };
+}
+
+/**
+ * Records a device download once the user actually downloads a file.
+ */
+export async function recordDeviceDownload(db, file_id, device_id) {
+  if (!device_id) return;
+
+  try {
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS file_device_downloads (
+        file_id     TEXT NOT NULL,
+        device_id   TEXT NOT NULL,
+        downloaded_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (file_id, device_id)
+      )
+    `).run();
+  } catch (e) {}
+
   await db
     .prepare(`INSERT OR IGNORE INTO file_device_downloads (file_id, device_id) VALUES (?, ?)`)
     .bind(file_id, device_id)
     .run();
+}
 
+/**
+ * Checks if a specific device has already downloaded a file,
+ * and records the download if not already present.
+ */
+export async function checkAndRecordDeviceDownload(db, file_id, device_id) {
+  const check = await checkDeviceDownloadAllowed(db, file_id, device_id);
+  if (!check.allowed) return check;
+  await recordDeviceDownload(db, file_id, device_id);
   return { allowed: true };
 }
 

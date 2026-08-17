@@ -401,12 +401,17 @@ export async function cfDeleteUpload(deleteToken) {
  */
 export async function cfConsumeDownload({ pin, file_id, count = 1 }) {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pin);
+  const deviceId = getOrCreateDeviceId();
   return await cfFetch('/api/consume-download', {
     method: 'POST',
+    headers: {
+      'X-Device-Id': deviceId,
+    },
     body: JSON.stringify({
       ...(pin ? (isUuid ? { file_id: pin } : { pin: String(pin).trim() }) : {}),
       ...(file_id ? { file_id: String(file_id).trim() } : {}),
       count: Math.max(1, count || 1),
+      device_id: deviceId,
     }),
   });
 }

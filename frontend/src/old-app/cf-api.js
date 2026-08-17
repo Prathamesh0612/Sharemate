@@ -290,7 +290,12 @@ export async function cfReceive(pin, keyFromHash, onProgress = () => {}) {
 
   // STEP 1: Resolve PIN → get download URL + metadata
   onProgress(10, 'Validating PIN...');
-  const data = await cfFetch(`/api/resolve-pin/${pin.trim()}`);
+  const deviceId = getOrCreateDeviceId();
+  const data = await cfFetch(`/api/resolve-pin/${pin.trim()}`, {
+    headers: {
+      'X-Device-Id': deviceId,
+    }
+  });
 
   const keyToUse = keyFromHash || data.decryptionKey;
   if (!keyToUse) throw new Error('Missing decryption key for file.');
@@ -447,12 +452,17 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
  */
 export async function cfConsumeDownload({ pin, file_id, count = 1 }) {
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pin);
+  const deviceId = getOrCreateDeviceId();
   return await cfFetch('/api/consume-download', {
     method: 'POST',
+    headers: {
+      'X-Device-Id': deviceId,
+    },
     body: JSON.stringify({
       ...(pin ? (isUuid ? { file_id: pin } : { pin: String(pin).trim() }) : {}),
       ...(file_id ? { file_id: String(file_id).trim() } : {}),
       count: Math.max(1, count || 1),
+      device_id: deviceId,
     }),
   });
 }

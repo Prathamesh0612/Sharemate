@@ -629,13 +629,13 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
     return jsonError('This file was sent via Email and requires OTP verification. Please use the Email tab.', 403, requestId);
   }
 
-  // ── Per-Device Download Enforcement (QR mode) ───────────────────────────────────
+  // ── Per-Device Download Check (QR mode - read-only on resolve) ──────────────────
   if (file.one_download_per_device === 1) {
     const url = new URL(request.url);
     const userAgent = request.headers.get('User-Agent') || '';
     const deviceId = request.headers.get('X-Device-Id') || url.searchParams.get('device_id') || `${ipHash}_${userAgent.slice(0, 32)}`;
-    const { checkAndRecordDeviceDownload } = await import('./db.js');
-    const devCheck = await checkAndRecordDeviceDownload(env.DB, file.file_id, deviceId);
+    const { checkDeviceDownloadAllowed } = await import('./db.js');
+    const devCheck = await checkDeviceDownloadAllowed(env.DB, file.file_id, deviceId);
     if (!devCheck.allowed) {
       return jsonError('This file has already been downloaded on this device.', 403, requestId);
     }
@@ -655,7 +655,7 @@ async function handleConsumeDownload(request, env, ctx, ip, logPrefix, requestId
   try { body = await request.json(); }
   catch { return jsonError('Request body must be valid JSON', 400, requestId); }
 
-  const { pin, file_id, count = 1 } = body;
+  const { pin, file_id, count = 1, device_id: bodyDeviceId } = body;
   const lookup = pin || file_id;
   if (!lookup) return jsonError('Missing required field: pin or file_id', 400, requestId);
 
@@ -663,6 +663,20 @@ async function handleConsumeDownload(request, env, ctx, ip, logPrefix, requestId
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
   const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'consume_download', 300);
   if (!allowed) return jsonError('Too many download requests.', 429, requestId);
+
+  const userAgent = request.headers.get('User-Agent') || '';
+  const deviceId = request.headers.get('X-Device-Id') || bodyDeviceId || `${ipHash}_${userAgent.slice(0, 32)}`;
+
+  // If file is 1-download-per-device, verify and record download for this device
+  const fileCheck = await env.DB.prepare(`SELECT file_id, one_download_per_device FROM files WHERE pin = ? OR file_id = ?`).bind(String(lookup), String(lookup)).first();
+  if (fileCheck && fileCheck.one_download_per_device === 1) {
+    const { checkDeviceDownloadAllowed, recordDeviceDownload } = await import('./db.js');
+    const devCheck = await checkDeviceDownloadAllowed(env.DB, fileCheck.file_id, deviceId);
+    if (!devCheck.allowed) {
+      return jsonError('This file has already been downloaded on this device.', 403, requestId);
+    }
+    await recordDeviceDownload(env.DB, fileCheck.file_id, deviceId);
+  }
 
   const updated = await env.DB
     .prepare(`
