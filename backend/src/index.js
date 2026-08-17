@@ -774,10 +774,14 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
       return jsonError('No active files found for this email address.', 404, requestId);
     }
 
+    const cleanOtp = otp ? String(otp).trim() : '';
+    const digitsOnlyOtp = cleanOtp.replace(/\D/g, '');
+
     // Find the file that matches the OTP
     for (const candidate of queryResult.results) {
-      const expectedHash = await hashOtp(otp.trim(), candidate.pin, env.OTP_SECRET);
-      if (expectedHash === candidate.otp_hash) {
+      const expectedHash = await hashOtp(cleanOtp, candidate.pin, env.OTP_SECRET);
+      const expectedDigitsHash = digitsOnlyOtp ? await hashOtp(digitsOnlyOtp, candidate.pin, env.OTP_SECRET) : null;
+      if (expectedHash === candidate.otp_hash || (expectedDigitsHash && expectedDigitsHash === candidate.otp_hash)) {
         file = candidate;
         break;
       }
@@ -785,7 +789,7 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
 
     if (!file) {
       await incrementOtpAttempts(env.DB, trackingKey, ipHash);
-      return jsonError('Incorrect OTP. Please check and try again.', 401, requestId);
+      return jsonError('Incorrect OTP. Please check your inbox or click "Resend OTP".', 401, requestId);
     }
   }
 
@@ -796,7 +800,7 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
   const otpIssuedTime = file.otp_issued_at || file.created_at;
   const otpAge = Date.now() - new Date(otpIssuedTime).getTime();
   if (otpAge > 30 * 60 * 1000) {
-    return jsonError('OTP has expired. Please request a new one.', 401, requestId);
+    return jsonError('Your OTP has expired (30 minute validity). Please click "Resend OTP" to receive a new code.', 401, requestId);
   }
 
   // Validate delivery mode
@@ -809,7 +813,7 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
   const recipientEmails = JSON.parse(file.recipient_emails || '[]');
   if (!recipientEmails.map(e => e.toLowerCase()).includes(normalizedEmail)) {
     await incrementOtpAttempts(env.DB, trackingKey, ipHash);
-    return jsonError('Invalid credentials.', 403, requestId);
+    return jsonError('This email is not authorized for this package.', 403, requestId);
   }
 
   // Validate OTP (or secure token bypass)
@@ -818,17 +822,25 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
     const expectedBypassToken = await hashOtp('BYPASS', file.file_id + normalizedEmail, env.OTP_SECRET);
     if (!await timingSafeEqual(token, expectedBypassToken)) {
       await incrementOtpAttempts(env.DB, trackingKey, ipHash);
-      return jsonError('Invalid bypass token.', 403, requestId);
+      return jsonError('Invalid or expired direct link. Please enter your email and OTP code.', 403, requestId);
     }
     isBypassed = true;
   }
 
   if (!isBypassed) {
-    if (!otp) return jsonError('Missing OTP.', 400, requestId);
-    const expectedHash = await hashOtp(otp.trim(), canonicalPin, env.OTP_SECRET);
-    if (!await timingSafeEqual(expectedHash, file.otp_hash)) {
+    const cleanOtp = otp ? String(otp).trim() : '';
+    const digitsOnlyOtp = cleanOtp.replace(/\D/g, '');
+    if (!cleanOtp) return jsonError('Missing OTP code.', 400, requestId);
+    
+    const expectedHash = await hashOtp(cleanOtp, canonicalPin, env.OTP_SECRET);
+    const expectedDigitsHash = digitsOnlyOtp ? await hashOtp(digitsOnlyOtp, canonicalPin, env.OTP_SECRET) : null;
+    
+    const match1 = await timingSafeEqual(expectedHash, file.otp_hash);
+    const match2 = expectedDigitsHash ? await timingSafeEqual(expectedDigitsHash, file.otp_hash) : false;
+
+    if (!match1 && !match2) {
       await incrementOtpAttempts(env.DB, trackingKey, ipHash);
-      return jsonError('Incorrect OTP. Please check and try again.', 401, requestId);
+      return jsonError('Incorrect OTP. Please check your inbox or click "Resend OTP".', 401, requestId);
     }
   }
 

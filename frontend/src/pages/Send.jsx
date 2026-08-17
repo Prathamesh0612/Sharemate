@@ -71,27 +71,34 @@ export default function Send() {
   // Render Turnstile widget inside dedicated box
   useEffect(() => {
     let localWidgetId = null
+    let isMounted = true
+
     if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
-      turnstileRef.current.innerHTML = ''
       try {
         localWidgetId = window.turnstile.render(turnstileRef.current, {
           sitekey: '0x4AAAAAADW1ZGdGr1xg-L7l',
           theme: 'light',
-          callback: (token) => setTurnstileToken(token),
-          'expired-callback': () => setTurnstileToken(null),
-          'error-callback': () => setTurnstileToken(null)
+          callback: (token) => {
+            if (isMounted) setTurnstileToken(token)
+          },
+          'expired-callback': () => {
+            if (isMounted) setTurnstileToken(null)
+          },
+          'error-callback': () => {
+            if (isMounted) setTurnstileToken(null)
+          }
         })
         setTurnstileWidgetId(localWidgetId)
       } catch (e) {
-        console.error('Failed to render Turnstile widget:', e)
+        console.warn('Turnstile render notice:', e)
       }
     }
 
     return () => {
+      isMounted = false
       if (localWidgetId && window.turnstile) {
         try { window.turnstile.remove(localWidgetId) } catch (e) { }
         setTurnstileWidgetId(null)
-        setTurnstileToken(null)
       }
     }
   }, [turnstileLoaded, requiresTurnstile])
