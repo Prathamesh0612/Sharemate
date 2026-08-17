@@ -106,8 +106,11 @@ export default {
       if (path === '/api/confirm-upload'  && request.method === 'POST') return withCors(await handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId), request, env);
       if (path === '/api/validate-otp'    && request.method === 'POST') return withCors(await handleValidateOtp(request, env, ctx, ip, logPrefix, requestId), request, env);
       if (path === '/api/resend-otp'      && request.method === 'POST') return withCors(await handleResendOtp(request, env, ip, logPrefix, requestId), request, env);
-      if (path === '/api/delete-upload'   && request.method === 'POST') return withCors(await handleDeleteUpload(request, env, ip, logPrefix, requestId), request, env);
-      if (path === '/api/health'          && request.method === 'GET')  return withCors(jsonOk({ status: 'ok', version: '2.0.0' }), request, env);
+      if (path === '/api/delete-upload'    && request.method === 'POST') return withCors(await handleDeleteUpload(request, env, ip, logPrefix, requestId), request, env);
+      if ((path === '/api/consume-download' || path === '/api/record-download') && request.method === 'POST') {
+        return withCors(await handleConsumeDownload(request, env, ctx, ip, logPrefix, requestId), request, env);
+      }
+      if (path === '/api/health'           && request.method === 'GET')  return withCors(jsonOk({ status: 'ok', version: '2.0.0' }), request, env);
       if (path.startsWith('/api/resolve-pin/') && request.method === 'GET') {
         const pin = path.split('/api/resolve-pin/')[1];
         return withCors(await handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId), request, env);
@@ -604,7 +607,7 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
     return jsonError('This file has expired and is no longer available.', 404, requestId);
   }
 
-  const result = await getFileByPin(env.DB, pin);
+  const result = await getFileByPinNoIncrement(env.DB, pin);
   if (result.error) {
     // Record wrong PIN attempt
     await recordWrongPinAttempt(env.DB, ipHash);
@@ -615,7 +618,7 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
       // Opportunistic cleanup: delete from R2 in background without blocking response
       if (ctx) ctx.waitUntil(cleanupSingleExpiredFile(env, pin));
     }
-    return jsonError(result.error, 404);
+    return jsonError(result.error, 404, requestId);
   }
 
   const { file } = result;
@@ -623,7 +626,7 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
   // ── Block PIN-mode resolution for Email-only delivery files ──────────────────────
   const allowedModes = parseDeliveryModes(file.delivery_mode);
   if (!allowedModes.includes('pin') && !allowedModes.includes('qr')) {
-    return jsonError('This file was sent via Email and requires OTP verification. Please use the Email tab.', 403);
+    return jsonError('This file was sent via Email and requires OTP verification. Please use the Email tab.', 403, requestId);
   }
 
   // ── Per-Device Download Enforcement (QR mode) ───────────────────────────────────
@@ -638,13 +641,67 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
     }
   }
 
-  // Real-time deletion: if this download reaches the max, trigger immediate R2 delete
-  if (file.download_count >= file.max_downloads) {
-    memoryExpiredPins.add(pin); // Block immediately in memory
-    if (ctx) ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
+  return buildDownloadResponse(file, env);
+}
+
+// ============================================================
+// POST /api/consume-download & POST /api/record-download
+//
+// Increments download_count on each file/zip download action.
+// When max_downloads is reached, triggers immediate physical R2 deletion.
+// ============================================================
+async function handleConsumeDownload(request, env, ctx, ip, logPrefix, requestId) {
+  let body;
+  try { body = await request.json(); }
+  catch { return jsonError('Request body must be valid JSON', 400, requestId); }
+
+  const { pin, file_id, count = 1 } = body;
+  const lookup = pin || file_id;
+  if (!lookup) return jsonError('Missing required field: pin or file_id', 400, requestId);
+
+  const safeCount = Math.max(1, Math.min(20, parseInt(count, 10) || 1));
+  const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
+  const allowed = await checkAndIncrementRateLimit(env.DB, ipHash, 'consume_download', 300);
+  if (!allowed) return jsonError('Too many download requests.', 429, requestId);
+
+  const updated = await env.DB
+    .prepare(`
+      UPDATE files
+      SET download_count = download_count + ?,
+          is_deleted = CASE WHEN download_count + ? >= max_downloads THEN 1 ELSE is_deleted END
+      WHERE (pin = ? OR file_id = ?)
+        AND is_deleted = 0
+        AND expires_at >= datetime('now')
+      RETURNING file_id, pin, node_id, file_key, upload_type, download_count, max_downloads, is_deleted
+    `)
+    .bind(safeCount, safeCount, String(lookup), String(lookup))
+    .first();
+
+  if (!updated) {
+    const existing = await env.DB.prepare(`SELECT download_count, max_downloads, is_deleted, expires_at FROM files WHERE pin = ? OR file_id = ?`).bind(String(lookup), String(lookup)).first();
+    if (!existing || existing.is_deleted === 1 || (existing.download_count >= existing.max_downloads)) {
+      memoryExpiredPins.add(String(lookup));
+      return jsonError('This file has reached its maximum download limit.', 410, requestId);
+    }
+    return jsonError('File not found.', 404, requestId);
   }
 
-  return buildDownloadResponse(file, env);
+  const limitReached = updated.download_count >= updated.max_downloads;
+  if (limitReached) {
+    if (updated.pin) memoryExpiredPins.add(String(updated.pin));
+    if (updated.file_id) memoryExpiredPins.add(String(updated.file_id));
+    if (ctx) {
+      ctx.waitUntil(deleteFromR2AndMarkDeleted(updated, env));
+    }
+  }
+
+  return jsonOk({
+    success: true,
+    downloadCount: updated.download_count,
+    maxDownloads: updated.max_downloads,
+    downloadsRemaining: Math.max(0, updated.max_downloads - updated.download_count),
+    limitReached,
+  });
 }
 
 // ============================================================

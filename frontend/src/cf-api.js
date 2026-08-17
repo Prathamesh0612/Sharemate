@@ -389,6 +389,27 @@ export async function cfDeleteUpload(deleteToken) {
   });
 }
 
+/**
+ * Records consumption of a download / view against the file's remaining limit.
+ *
+ * @param {object} params
+ * @param {string} [params.pin]
+ * @param {string} [params.file_id]
+ * @param {number} [params.count]
+ * @returns {Promise<{ success: boolean, downloadCount: number, maxDownloads: number, downloadsRemaining: number, limitReached: boolean }>}
+ */
+export async function cfConsumeDownload({ pin, file_id, count = 1 }) {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pin);
+  return await cfFetch('/api/consume-download', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(pin ? (isUuid ? { file_id: pin } : { pin: String(pin).trim() }) : {}),
+      ...(file_id ? { file_id: String(file_id).trim() } : {}),
+      count: Math.max(1, count || 1),
+    }),
+  });
+}
+
 // ============================================================
 // INTERNAL: Download + decrypt (shared by PIN and OTP flows)
 // ============================================================

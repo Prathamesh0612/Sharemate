@@ -339,11 +339,15 @@ export async function getFileByPinNoIncrement(db, pinOrId) {
     .bind(pinOrId, pinOrId)
     .first();
 
-  if (!file) return { error: 'File not found.' };
+  if (!file) return { error: 'File not found. The PIN may be incorrect or the file has been deleted.' };
 
   const now = new Date();
   if (new Date(file.expires_at) < now) {
-    return { error: 'This file has expired.' };
+    return { error: 'This file has expired and is no longer available.' };
+  }
+
+  if (file.download_count >= file.max_downloads) {
+    return { error: 'This file has reached its maximum download limit.' };
   }
 
   return { file };

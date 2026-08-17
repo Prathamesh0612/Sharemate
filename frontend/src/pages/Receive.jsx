@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
 import styles from './Receive.module.css'
-import { cfReceive, cfValidateOtp, cfResendOtp, triggerDownload } from '../cf-api'
+import { cfReceive, cfValidateOtp, cfResendOtp, cfConsumeDownload, triggerDownload } from '../cf-api'
 import JSZip from 'jszip'
 import DrmViewer from '../components/DrmViewer'
 
@@ -13,6 +13,7 @@ export default function Receive() {
   const [email, setEmail] = useState('')
   const [otp, setOtp] = useState('')
   const [pin, setPin] = useState('')
+  const [activeLookupPin, setActiveLookupPin] = useState('')
   const [status, setStatus] = useState(null)
   const [isValidated, setIsValidated] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
@@ -239,6 +240,11 @@ export default function Receive() {
   }
 
   const handleOpenDrmViewer = async (file) => {
+    if (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) {
+      setStatus({ type: 'error', msg: 'View limit reached! You cannot view this file anymore.' })
+      return
+    }
+
     let buf = file.buffer
     if (!buf && file.entry) {
       buf = await file.entry.async('arraybuffer')
@@ -253,8 +259,29 @@ export default function Receive() {
   }
 
   const handleDownloadSingle = async (file) => {
+    if (remainingViews !== null && remainingViews <= 0) {
+      setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads for this package.' })
+      return
+    }
+
     setDownloadingFileId(file.id)
     try {
+      // 1. Immediately update remaining count in real time
+      setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : null))
+
+      // 2. Report download consumption to backend
+      const targetPin = activeLookupPin || pin
+      if (targetPin) {
+        cfConsumeDownload({ pin: targetPin, count: 1 })
+          .then(res => {
+            if (res && res.downloadsRemaining !== undefined) {
+              setRemainingViews(res.downloadsRemaining)
+            }
+          })
+          .catch(err => console.warn('Could not record download on backend:', err))
+      }
+
+      // 3. Trigger local file extraction/download
       if (file.isFullZip || file.buffer) {
         triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
       } else if (file.entry) {
@@ -270,13 +297,43 @@ export default function Receive() {
   }
 
   const handleDownloadAll = async () => {
+    if (remainingViews !== null && remainingViews <= 0) {
+      setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads for this package.' })
+      return
+    }
+
+    const individualFiles = unlockedFiles.filter(f => !f.isFullZip)
+    const filesToCount = individualFiles.length > 0 ? individualFiles.length : 1
+    const countToConsume = remainingViews !== null ? Math.min(remainingViews, filesToCount) : filesToCount
+
+    // 1. Immediately decrement in real time
+    setRemainingViews(prev => (prev !== null ? Math.max(0, prev - countToConsume) : null))
+
+    // 2. Report consumption to backend
+    const targetPin = activeLookupPin || pin
+    if (targetPin) {
+      cfConsumeDownload({ pin: targetPin, count: countToConsume })
+        .then(res => {
+          if (res && res.downloadsRemaining !== undefined) {
+            setRemainingViews(res.downloadsRemaining)
+          }
+        })
+        .catch(err => console.warn('Could not record download on backend:', err))
+    }
+
+    // 3. Trigger download of full zip or all individual files
     const fullZip = unlockedFiles.find(f => f.isFullZip)
     if (fullZip) {
       triggerDownload(fullZip.buffer, fullZip.name, fullZip.contentType || 'application/zip')
       return
     }
     for (const f of unlockedFiles) {
-      await handleDownloadSingle(f)
+      if (f.buffer) {
+        triggerDownload(f.buffer, f.name, f.contentType || 'application/octet-stream')
+      } else if (f.entry) {
+        const fileBuf = await f.entry.async('arraybuffer')
+        triggerDownload(fileBuf, f.name, 'application/octet-stream')
+      }
     }
   }
 
@@ -294,6 +351,7 @@ export default function Receive() {
       const { pinParam, fileIdParam, keyParam } = getKeysFromUrl()
       // For email mode: pass file_id as the pin lookup (backend accepts both)
       const lookupPin = pinParam || fileIdParam || pin || ''
+      setActiveLookupPin(lookupPin.trim())
 
       // cfValidateOtp(pin, email, otp, keyFromHash, onProgress, token)
       const result = await cfValidateOtp(
@@ -357,6 +415,7 @@ export default function Receive() {
       if (!keyToUse) {
         throw new Error('Please enter a valid PIN or use the full link.')
       }
+      setActiveLookupPin(pin.trim())
 
       // cfReceive(pin, keyToUse, onProgress)
       const result = await cfReceive(
@@ -554,17 +613,17 @@ export default function Receive() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '5px',
-                          background: 'rgba(170, 96, 200, 0.15)',
-                          border: '1.2px solid rgba(170, 96, 200, 0.45)',
-                          color: 'var(--color-orchid)',
+                          background: remainingViews === 0 ? 'rgba(239, 68, 68, 0.15)' : 'rgba(170, 96, 200, 0.15)',
+                          border: remainingViews === 0 ? '1.2px solid rgba(239, 68, 68, 0.45)' : '1.2px solid rgba(170, 96, 200, 0.45)',
+                          color: remainingViews === 0 ? '#ef4444' : 'var(--color-orchid)',
                           padding: '3px 10px',
                           borderRadius: 'var(--radius-pill)',
                           fontSize: '11.5px',
                           fontWeight: '700',
                           letterSpacing: '0.2px'
                         }}>
-                          <span>{viewModePolicy === 'open' ? '👁️' : '📥'}</span>
-                          <span>{remainingViews} {viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left</span>
+                          <span>{remainingViews === 0 ? '🔒' : (viewModePolicy === 'open' ? '👁️' : '📥')}</span>
+                          <span>{remainingViews === 0 ? 'Download Limit Reached (0 Left)' : `${remainingViews} ${viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left`}</span>
                         </span>
                       )}
                     </div>
@@ -577,14 +636,16 @@ export default function Receive() {
                 {unlockedFiles.some(f => f.isFullZip) && viewModePolicy !== 'open' && (
                   <button
                     type="button"
+                    disabled={remainingViews !== null && remainingViews <= 0}
                     onClick={handleDownloadAll}
                     style={{
-                      background: 'var(--color-orchid)',
+                      background: (remainingViews !== null && remainingViews <= 0) ? 'rgba(170, 96, 200, 0.4)' : 'var(--color-orchid)',
                       color: 'white',
                       border: 'none',
                       borderRadius: 'var(--radius-pill)',
                       padding: '10px 20px',
-                      cursor: 'pointer',
+                      cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
+                      opacity: (remainingViews !== null && remainingViews <= 0) ? 0.6 : 1,
                       fontSize: '13.5px',
                       fontWeight: '700',
                       display: 'flex',
@@ -599,7 +660,7 @@ export default function Receive() {
                       <polyline points="7 10 12 15 17 10"></polyline>
                       <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
-                    Download All (.zip)
+                    {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : 'Download All (.zip)'}
                   </button>
                 )}
               </div>
@@ -636,13 +697,15 @@ export default function Receive() {
                       <button
                         type="button"
                         onClick={() => handleOpenDrmViewer(file)}
+                        disabled={viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0}
                         style={{
                           background: 'rgba(170, 96, 200, 0.15)',
                           color: 'var(--color-orchid)',
                           border: '1.5px solid var(--color-orchid)',
                           borderRadius: 'var(--radius-pill)',
                           padding: '8px 14px',
-                          cursor: 'pointer',
+                          cursor: (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
+                          opacity: (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
                           fontSize: '12px',
                           fontWeight: '700',
                           display: 'flex',
@@ -658,7 +721,7 @@ export default function Receive() {
                       {viewModePolicy !== 'open' && (
                         <button
                           type="button"
-                          disabled={downloadingFileId === file.id}
+                          disabled={downloadingFileId === file.id || (remainingViews !== null && remainingViews <= 0)}
                           onClick={() => handleDownloadSingle(file)}
                           style={{
                             background: file.isFullZip ? 'var(--color-orchid)' : 'white',
@@ -666,7 +729,8 @@ export default function Receive() {
                             border: file.isFullZip ? 'none' : '1.5px solid var(--color-orchid)',
                             borderRadius: 'var(--radius-pill)',
                             padding: '8px 16px',
-                            cursor: 'pointer',
+                            cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
+                            opacity: (remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
                             fontSize: '12px',
                             fontWeight: '700',
                             display: 'flex',
@@ -675,7 +739,7 @@ export default function Receive() {
                             transition: 'all 0.2s'
                           }}
                         >
-                          {downloadingFileId === file.id ? 'Extracting...' : (
+                          {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : (downloadingFileId === file.id ? 'Extracting...' : (
                             <>
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -684,7 +748,7 @@ export default function Receive() {
                               </svg>
                               Download
                             </>
-                          )}
+                          ))}
                         </button>
                       )}
                     </div>
@@ -708,16 +772,16 @@ export default function Receive() {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
-                      background: 'rgba(168, 85, 247, 0.2)',
-                      border: '1.2px solid rgba(168, 85, 247, 0.45)',
-                      color: '#c084fc',
+                      background: remainingViews === 0 ? 'rgba(239, 68, 68, 0.2)' : 'rgba(168, 85, 247, 0.2)',
+                      border: remainingViews === 0 ? '1.2px solid rgba(239, 68, 68, 0.45)' : '1.2px solid rgba(168, 85, 247, 0.45)',
+                      color: remainingViews === 0 ? '#ef4444' : '#c084fc',
                       padding: '2px 8px',
                       borderRadius: 'var(--radius-pill)',
                       fontSize: '11px',
                       fontWeight: '700'
                     }}>
-                      <span>{viewModePolicy === 'open' ? '👁️' : '📥'}</span>
-                      <span>{remainingViews} {viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left</span>
+                      <span>{remainingViews === 0 ? '🔒' : (viewModePolicy === 'open' ? '👁️' : '📥')}</span>
+                      <span>{remainingViews === 0 ? 'Limit Reached (0 Left)' : `${remainingViews} ${viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left`}</span>
                     </span>
                   )}
                 </div>
@@ -725,7 +789,23 @@ export default function Receive() {
                   {viewModePolicy !== 'open' ? (
                     <button
                       type="button"
+                      disabled={remainingViews !== null && remainingViews <= 0}
                       onClick={() => {
+                        if (remainingViews !== null && remainingViews <= 0) {
+                          setStatus({ type: 'error', msg: 'Download limit reached! No remaining downloads.' })
+                          return
+                        }
+                        setRemainingViews(prev => (prev !== null ? Math.max(0, prev - 1) : 0))
+                        const targetPin = activeLookupPin || pin
+                        if (targetPin) {
+                          cfConsumeDownload({ pin: targetPin, count: 1 })
+                            .then(res => {
+                              if (res && res.downloadsRemaining !== undefined) {
+                                setRemainingViews(res.downloadsRemaining)
+                              }
+                            })
+                            .catch(() => {})
+                        }
                         const blob = new Blob([decryptedText], { type: 'text/plain;charset=utf-8' })
                         const u = URL.createObjectURL(blob)
                         const a = document.createElement('a')
@@ -742,7 +822,8 @@ export default function Receive() {
                         color: '#c084fc',
                         borderRadius: '8px',
                         padding: '6px 14px',
-                        cursor: 'pointer',
+                        cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
+                        opacity: (remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
                         fontSize: '12.5px',
                         fontWeight: 'bold',
                         display: 'flex',
@@ -757,7 +838,7 @@ export default function Receive() {
                         <polyline points="7 10 12 15 17 10"></polyline>
                         <line x1="12" y1="15" x2="12" y2="3"></line>
                       </svg>
-                      Download .txt
+                      {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : 'Download .txt'}
                     </button>
                   ) : (
                     <button
@@ -857,7 +938,19 @@ export default function Receive() {
           remainingViews={remainingViews}
           onClose={() => {
             setActiveDrmFile(null)
-            setRemainingViews(prev => (prev !== null && prev > 0 ? prev - 1 : 0))
+            if (viewModePolicy === 'open') {
+              setRemainingViews(prev => (prev !== null && prev > 0 ? prev - 1 : 0))
+              const targetPin = activeLookupPin || pin
+              if (targetPin) {
+                cfConsumeDownload({ pin: targetPin, count: 1 })
+                  .then(res => {
+                    if (res && res.downloadsRemaining !== undefined) {
+                      setRemainingViews(res.downloadsRemaining)
+                    }
+                  })
+                  .catch(() => {})
+              }
+            }
           }}
         />
       )}
