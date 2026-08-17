@@ -115,6 +115,38 @@ export default function Receive() {
     }
   }
 
+  // Auto-detect URL query params from QR scan or direct link
+  useEffect(() => {
+    const { pinParam, fileIdParam, keyParam } = getKeysFromUrl()
+    const searchParams = new URLSearchParams(window.location.search)
+    const modeParam = searchParams.get('mode')
+
+    if (pinParam) {
+      setPin(pinParam)
+      setActiveLookupPin(pinParam)
+      setMethod('PIN')
+      // If full key is in hash (from QR scan / direct link), auto-unlock
+      if (keyParam) {
+        setIsDownloading(true)
+        setStatus({ type: 'success', msg: 'QR Code verified! Decrypting package client-side...' })
+        cfReceive(pinParam, keyParam, (percent, stage) => {
+          setStatus({ type: 'success', msg: `${stage} (${percent}%)` })
+        })
+          .then(res => handleDecryptedResult(res))
+          .catch(err => {
+            console.error('Auto QR receive failed:', err)
+            setStatus({ type: 'error', msg: err.message || 'Failed to decrypt package from QR link.' })
+          })
+          .finally(() => setIsDownloading(false))
+      }
+    } else if (fileIdParam || modeParam === 'email') {
+      setMethod('Email')
+      if (fileIdParam) {
+        setActiveLookupPin(fileIdParam)
+      }
+    }
+  }, [])
+
   const formatSize = (bytes) => {
     if (!bytes || bytes <= 0) return '0 B'
     const k = 1024
