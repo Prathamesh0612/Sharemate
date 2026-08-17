@@ -40,7 +40,7 @@ import { sendOtpEmail } from './email.js';
 // Expired-PIN cache survives cold starts for DDoS protection (best-effort)
 const memoryExpiredPins = new Set();
 const MAX_EXPIRY_SECONDS = 15 * 24 * 60 * 60;
-const MAX_DOWNLOADS = 15;
+const MAX_DOWNLOADS = 100;
 const MAX_EMAIL_RECIPIENTS = 10;
 
 // Validation patterns
