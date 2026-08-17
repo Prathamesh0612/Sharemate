@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
     Mail, Send, Hash, Plug, CheckCircle, RefreshCcw, Download,
-    Loader2, AlertCircle, X, FileIcon, Eye, Lock, Shield, Droplets, ArrowLeft
+    Loader2, AlertCircle, X, FileIcon, Eye, Lock, Shield, Droplets, ArrowLeft, Copy
 } from 'lucide-react';
 import JSZip from 'jszip';
 
@@ -247,6 +247,7 @@ const Receive = () => {
     // ── Email tab ──────────────────────────────────────────────────────────────
     const [senderEmail, setSenderEmail] = useState('');
     const [otp, setOtp] = useState('');
+    const [error, setError] = useState('');
     const [isValidated, setIsValidated] = useState(false);
     const [loading, setLoading] = useState(false);
     const [statusMsg, setStatusMsg] = useState('');
@@ -254,6 +255,10 @@ const Receive = () => {
     const [copiedPin, setCopiedPin] = useState(false);
     const [successMsg, setSuccessMsg] = useState('');
     const [files, setFiles] = useState([]);
+    const [downloadedFilesMap, setDownloadedFilesMap] = useState({});
+    const [isZipDownloaded, setIsZipDownloaded] = useState(false);
+    const [isSessionConsumed, setIsSessionConsumed] = useState(false);
+    const [remainingViews, setRemainingViews] = useState(null);
     const [viewMode, setViewMode] = useState('download');  // 'download' | 'open'
     const [maxDownloads] = useState(3);
     const [blockScreenshots, setBlockScreenshots] = useState(false);
