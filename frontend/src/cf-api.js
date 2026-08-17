@@ -394,7 +394,7 @@ export async function cfDeleteUpload(deleteToken) {
 // ============================================================
 async function downloadAndDecrypt(data, keyFromHash, onProgress) {
   const { uploadType, iv, salt, viewOption, blockScreenshots, watermark,
-    filename, contentType } = data;
+    filename, contentType, downloadsRemaining, maxDownloads, downloadCount, expiresAt } = data;
 
   // Derive AES key from the password (from URL hash) + salt from server
   onProgress(20, 'Deriving decryption key...');
@@ -413,6 +413,10 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
       type: 'text', text,
       filename: filename || 'text_snippet.txt',
       viewOption, blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+      downloadsRemaining,
+      maxDownloads,
+      downloadCount,
+      expiresAt,
     };
   }
 
@@ -441,6 +445,10 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
       blobUrl,       // Caller opens this in DRM viewer
       viewOption: 'open', blockScreenshots: !!blockScreenshots, watermark: !!watermark,
       decryptedBuffer,
+      downloadsRemaining,
+      maxDownloads,
+      downloadCount,
+      expiresAt,
     };
   } else {
     onProgress(100, 'Ready to download!');
@@ -448,7 +456,11 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
       type: 'file', filename,
       viewOption: 'download', blockScreenshots: false, watermark: false,
       decryptedBuffer,
-      contentType: contentType || 'application/octet-stream'
+      contentType: contentType || 'application/octet-stream',
+      downloadsRemaining,
+      maxDownloads,
+      downloadCount,
+      expiresAt,
     };
   }
 }

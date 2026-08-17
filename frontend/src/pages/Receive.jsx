@@ -125,8 +125,10 @@ export default function Receive() {
     if (result.viewOption) setViewModePolicy(result.viewOption)
     if (result.blockScreenshots) setBlockScreenshotsPolicy(true)
     if (result.watermark) setWatermarkPolicy(true)
-    if (result.maxDownloads) {
-      setRemainingViews(Math.max(1, result.maxDownloads - (result.downloadCount || 0)))
+    if (result.downloadsRemaining !== undefined && result.downloadsRemaining !== null) {
+      setRemainingViews(result.downloadsRemaining)
+    } else if (result.maxDownloads) {
+      setRemainingViews(Math.max(0, result.maxDownloads - (result.downloadCount || 0)))
     }
 
     if (result.type === 'text') {
@@ -545,7 +547,27 @@ export default function Receive() {
                     ✓
                   </div>
                   <div>
-                    <h4 style={{ margin: 0, color: 'var(--color-orchid)', fontWeight: '800', fontSize: '16px' }}>Package Unlocked &amp; Decrypted</h4>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, color: 'var(--color-orchid)', fontWeight: '800', fontSize: '16px' }}>Package Unlocked &amp; Decrypted</h4>
+                      {remainingViews !== null && (
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          background: 'rgba(170, 96, 200, 0.15)',
+                          border: '1.2px solid rgba(170, 96, 200, 0.45)',
+                          color: 'var(--color-orchid)',
+                          padding: '3px 10px',
+                          borderRadius: 'var(--radius-pill)',
+                          fontSize: '11.5px',
+                          fontWeight: '700',
+                          letterSpacing: '0.2px'
+                        }}>
+                          <span>{viewModePolicy === 'open' ? '👁️' : '📥'}</span>
+                          <span>{remainingViews} {viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left</span>
+                        </span>
+                      )}
+                    </div>
                     <span style={{ fontSize: '12px', color: 'var(--color-orchid)', opacity: 0.8 }}>
                       {unlockedFiles.length > 1 ? `${unlockedFiles.filter(f => !f.isFullZip).length} files ready for secure download` : '1 file ready for secure download'}
                     </span>
@@ -676,11 +698,28 @@ export default function Receive() {
           {decryptedText && (
             <div style={{ marginTop: '24px', background: '#090d16', borderRadius: '24px', border: '1.5px solid rgba(255, 255, 255, 0.15)', overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 22px', background: 'rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', flexWrap: 'wrap', gap: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '16px' }}>📄</span>
                   <h4 style={{ margin: 0, color: '#c084fc', fontWeight: 'bold', fontSize: '14.5px', fontFamily: 'monospace' }}>
                     {decryptedFilename} ({decryptedText.split('\n').length} lines)
                   </h4>
+                  {remainingViews !== null && (
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      background: 'rgba(168, 85, 247, 0.2)',
+                      border: '1.2px solid rgba(168, 85, 247, 0.45)',
+                      color: '#c084fc',
+                      padding: '2px 8px',
+                      borderRadius: 'var(--radius-pill)',
+                      fontSize: '11px',
+                      fontWeight: '700'
+                    }}>
+                      <span>{viewModePolicy === 'open' ? '👁️' : '📥'}</span>
+                      <span>{remainingViews} {viewModePolicy === 'open' ? (remainingViews === 1 ? 'View' : 'Views') : (remainingViews === 1 ? 'Download' : 'Downloads')} Left</span>
+                    </span>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {viewModePolicy !== 'open' ? (

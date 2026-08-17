@@ -103,7 +103,7 @@ export default {
     try {
       if (path === '/api/limits'          && request.method === 'GET')  return withCors(await handleGetLimits(request, env, ip, logPrefix, requestId), request, env);
       if (path === '/api/request-upload'  && request.method === 'POST') return withCors(await handleRequestUpload(request, env, ip, logPrefix, requestId), request, env);
-      if (path === '/api/confirm-upload'  && request.method === 'POST') return withCors(await handleConfirmUpload(request, env, ip, logPrefix, requestId), request, env);
+      if (path === '/api/confirm-upload'  && request.method === 'POST') return withCors(await handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId), request, env);
       if (path === '/api/validate-otp'    && request.method === 'POST') return withCors(await handleValidateOtp(request, env, ctx, ip, logPrefix, requestId), request, env);
       if (path === '/api/resend-otp'      && request.method === 'POST') return withCors(await handleResendOtp(request, env, ip, logPrefix, requestId), request, env);
       if (path === '/api/delete-upload'   && request.method === 'POST') return withCors(await handleDeleteUpload(request, env, ip, logPrefix, requestId), request, env);
@@ -176,10 +176,10 @@ export default {
 // For FILE uploads:  returns presignedUploadUrl → browser uploads to R2 directly
 // For TEXT uploads:  returns no presignedUploadUrl → text is sent in /confirm-upload
 // ============================================================
-async function handleRequestUpload(request, env) {
+async function handleRequestUpload(request, env, ip, logPrefix, requestId) {
   let body;
   try { body = await request.json(); }
-  catch { return jsonError('Request body must be valid JSON', 400); }
+  catch { return jsonError('Request body must be valid JSON', 400, requestId); }
 
   const {
     uploadType = 'file',       // 'file' or 'text'
@@ -235,10 +235,10 @@ async function handleRequestUpload(request, env) {
   // ── Global Daily Caps Verification ──
   const dailyStats = await getDailyStats(env.DB);
   if (dailyStats.global_uploads >= 10000) {
-    return jsonError('Daily global upload count limit reached. Please try again tomorrow.', 429);
+    return jsonError('Daily global upload count limit reached. Please try again tomorrow.', 429, requestId);
   }
   if (dailyStats.global_upload_bytes + fileSize > 9 * 1024 * 1024 * 1024) {
-    return jsonError('Daily global upload bandwidth limit (9 GB) reached. Please try again tomorrow.', 429);
+    return jsonError('Daily global upload bandwidth limit (9 GB) reached. Please try again tomorrow.', 429, requestId);
   }
 
   const safeExpirySeconds = clampNumber(expirySeconds, 60, MAX_EXPIRY_SECONDS, 600);
@@ -247,7 +247,6 @@ async function handleRequestUpload(request, env) {
   const safeOtpType = otpType === 'alphanumeric' ? 'alphanumeric' : 'numeric';
 
   // ── IP Anti-Abuse Limits (generous for normal users, blocks bots/DDoS) ──
-  const ip = request.headers.get('CF-Connecting-IP') || '0.0.0.0';
   const ipHash = await hashIp(ip, env.RATE_LIMIT_SALT);
   
   const origin = request.headers.get('Origin') || request.headers.get('Referer') || request.headers.get('Host') || '';
@@ -434,10 +433,10 @@ async function handleRequestUpload(request, env) {
 // - Updates storage usage counter
 // - Sends email with OTP if delivery mode is 'email'
 // ============================================================
-async function handleConfirmUpload(request, env, ctx) {
+async function handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId) {
   let body;
   try { body = await request.json(); }
-  catch { return jsonError('Request body must be valid JSON', 400); }
+  catch { return jsonError('Request body must be valid JSON', 400, requestId); }
 
   const { file_id, node_id, shareUrl, confirmToken } = body;
 
@@ -640,9 +639,9 @@ async function handleResolvePin(pin, request, env, ctx, ip, logPrefix, requestId
   }
 
   // Real-time deletion: if this download reaches the max, trigger immediate R2 delete
-  if (file.download_count + 1 >= file.max_downloads && ctx) {
+  if (file.download_count >= file.max_downloads) {
     memoryExpiredPins.add(pin); // Block immediately in memory
-    ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
+    if (ctx) ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
   }
 
   return buildDownloadResponse(file, env);
@@ -797,7 +796,8 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
   }
 
   // Check if max downloads reached after increment — trigger immediate R2 deletion
-  if (file.download_count + 1 >= file.max_downloads) {
+  file.download_count = (file.download_count || 0) + 1;
+  if (file.download_count >= file.max_downloads) {
     memoryExpiredPins.add(lookupToUse);
     memoryExpiredPins.add(canonicalPin);
     if (ctx) {
@@ -980,6 +980,8 @@ async function buildDownloadResponse(file, env) {
       iv: file.iv,
       salt: file.salt,
       expiresAt: file.expires_at,
+      maxDownloads: file.max_downloads,
+      downloadCount: file.download_count,
       downloadsRemaining: Math.max(0, file.max_downloads - file.download_count),
       viewOption: file.view_option,
       blockScreenshots: !!file.block_screenshots,
@@ -1012,6 +1014,8 @@ async function buildDownloadResponse(file, env) {
     iv: file.iv,
     salt: file.salt,
     expiresAt: file.expires_at,
+    maxDownloads: file.max_downloads,
+    downloadCount: file.download_count,
     downloadsRemaining: Math.max(0, file.max_downloads - file.download_count),
     viewOption: file.view_option,         // 'download' or 'open' — frontend handles DRM
     blockScreenshots: !!file.block_screenshots,
@@ -1164,30 +1168,30 @@ function withCors(response, request, env) {
 function corsHeaders(request, env) {
   const origin = request.headers.get('Origin') || '';
   const allowed = env.FRONTEND_URL;
+  const requestedHeaders = request.headers.get('Access-Control-Request-Headers');
 
-  // STRICT CORS: No wildcard fallback. If FRONTEND_URL is not set, reject cross-origin.
-  if (!allowed) {
-    return {
-      'Access-Control-Allow-Origin': 'null',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      'Access-Control-Max-Age': '86400',
-    };
+  let finalAllowedOrigin = '*';
+  if (allowed) {
+    const allowedOrigins = allowed.split(',').map(o => o.trim());
+    if (env.ENVIRONMENT === 'development' && (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
+      allowedOrigins.push(origin);
+    }
+    if (allowedOrigins.includes('*')) {
+      finalAllowedOrigin = origin || '*';
+    } else if (allowedOrigins.includes(origin)) {
+      finalAllowedOrigin = origin;
+    } else {
+      finalAllowedOrigin = origin || allowedOrigins[0];
+    }
+  } else if (origin) {
+    finalAllowedOrigin = origin;
   }
-
-  const allowedOrigins = allowed.split(',').map(o => o.trim());
-
-  // Allow localhost in dev
-  if (env.ENVIRONMENT === 'development' && (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'))) {
-    allowedOrigins.push(origin);
-  }
-
-  const finalAllowed = allowedOrigins.includes(origin) ? origin : allowedOrigins[0];
 
   return {
-    'Access-Control-Allow-Origin': finalAllowed,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Origin': finalAllowedOrigin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS, HEAD',
+    'Access-Control-Allow-Headers': requestedHeaders || 'Content-Type, Authorization, X-Device-Id, X-Turnstile-Token, *',
+    'Access-Control-Expose-Headers': 'Content-Length, Content-Type, ETag',
     'Access-Control-Max-Age': '86400',
   };
 }
