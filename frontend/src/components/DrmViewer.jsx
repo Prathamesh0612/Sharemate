@@ -20,16 +20,23 @@ export default function DrmViewer({
   const fileName = file.name || 'Protected_Document'
   const fileExt = fileName.split('.').pop().toLowerCase()
 
-  // Generate Object URL from Buffer if available
+  // Generate Object URL from Buffer if available with robust lifecycle
   useEffect(() => {
-    if (file.buffer && !blobUrl) {
+    let createdUrl = ''
+    if (file.url) {
+      setBlobUrl(file.url)
+    } else if (file.buffer) {
       const mime = file.contentType || guessMimeType(fileName)
       const blob = new Blob([file.buffer], { type: mime })
-      const u = URL.createObjectURL(blob)
-      setBlobUrl(u)
-      return () => URL.revokeObjectURL(u)
+      createdUrl = URL.createObjectURL(blob)
+      setBlobUrl(createdUrl)
     }
-  }, [file, fileName, blobUrl])
+    return () => {
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl)
+      }
+    }
+  }, [file.buffer, file.contentType, file.url, fileName])
 
   // If text file from buffer, read as text
   useEffect(() => {
@@ -45,7 +52,6 @@ export default function DrmViewer({
 
   // ── Multi-Layer DRM Screenshot & Capture Protection ──
   useEffect(() => {
-    // 1. Multi-event focus & cursor loss detection (Triggers on Snipping Tool & Alt-Tab)
     const activateShield = () => {
       if (blockScreenshots) {
         setIsShieldActive(true)
@@ -62,10 +68,6 @@ export default function DrmViewer({
       else deactivateShield()
     }
 
-    window.addEventListener('blur', activateShield)
-    window.addEventListener('focus', deactivateShield)
-    window.addEventListener('mouseleave', activateShield)
-    window.addEventListener('mouseenter', deactivateShield)
     document.addEventListener('visibilitychange', handleVisibilityChange)
 
     // 2. Prevent PrintScreen, Save, Print, and Snipping shortcuts
@@ -112,10 +114,6 @@ export default function DrmViewer({
     }
 
     return () => {
-      window.removeEventListener('blur', activateShield)
-      window.removeEventListener('focus', deactivateShield)
-      window.removeEventListener('mouseleave', activateShield)
-      window.removeEventListener('mouseenter', deactivateShield)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       document.removeEventListener('keydown', handleKeyDown)
       document.removeEventListener('keyup', handleKeyUp)
@@ -137,8 +135,9 @@ export default function DrmViewer({
       const ctx = canvas.getContext('2d')
       const img = new Image()
       img.onload = () => {
-        canvas.width = img.naturalWidth
-        canvas.height = img.naturalHeight
+        canvas.width = img.naturalWidth || 800
+        canvas.height = img.naturalHeight || 600
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
         ctx.drawImage(img, 0, 0)
       }
       img.src = blobUrl

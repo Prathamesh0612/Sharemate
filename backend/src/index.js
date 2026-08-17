@@ -835,34 +835,8 @@ async function handleValidateOtp(request, env, ctx, ip, logPrefix, requestId) {
   // OTP is correct or bypassed! Clear brute-force attempts
   await clearOtpAttempts(env.DB, trackingKey, ipHash);
 
-  // Now increment download count atomically and return the download URL
-  const updateResult = await env.DB.prepare(`
-    UPDATE files
-    SET download_count = download_count + 1,
-        is_deleted = CASE WHEN download_count + 1 >= max_downloads THEN 1 ELSE is_deleted END
-    WHERE file_id = ?
-      AND is_deleted = 0
-      AND download_count < max_downloads
-      AND expires_at >= datetime('now')
-  `)
-  .bind(file.file_id)
-  .run();
-
-  if (updateResult.meta.changes === 0) {
-    return jsonError('This file has expired, reached its download limit, or been deleted.', 410, requestId);
-  }
-
-  // Check if max downloads reached after increment — trigger immediate R2 deletion
-  file.download_count = (file.download_count || 0) + 1;
-  if (file.download_count >= file.max_downloads) {
-    memoryExpiredPins.add(lookupToUse);
-    memoryExpiredPins.add(canonicalPin);
-    if (ctx) {
-      // Use immediate delete (no setTimeout — doesn't work in CF Workers production)
-      ctx.waitUntil(deleteFromR2AndMarkDeleted(file, env));
-    }
-  }
-
+  // Return download URL and metadata without incrementing yet.
+  // Download count will be consumed when the user clicks the Download or View button.
   return buildDownloadResponse(file, env);
 }
 

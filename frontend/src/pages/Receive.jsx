@@ -713,15 +713,15 @@ export default function Receive() {
                       <button
                         type="button"
                         onClick={() => handleOpenDrmViewer(file)}
-                        disabled={viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0}
+                        disabled={remainingViews !== null && remainingViews <= 0}
                         style={{
                           background: 'rgba(170, 96, 200, 0.15)',
                           color: 'var(--color-orchid)',
                           border: '1.5px solid var(--color-orchid)',
                           borderRadius: 'var(--radius-pill)',
                           padding: '8px 14px',
-                          cursor: (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
-                          opacity: (viewModePolicy === 'open' && remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
+                          cursor: (remainingViews !== null && remainingViews <= 0) ? 'not-allowed' : 'pointer',
+                          opacity: (remainingViews !== null && remainingViews <= 0) ? 0.5 : 1,
                           fontSize: '12px',
                           fontWeight: '700',
                           display: 'flex',
@@ -731,7 +731,7 @@ export default function Receive() {
                         }}
                         title="View with DRM protection"
                       >
-                        👁️ View {viewModePolicy === 'open' && '(DRM)'}
+                        {(remainingViews !== null && remainingViews <= 0) ? '🔒 Limit Reached' : `👁️ View ${viewModePolicy === 'open' ? '(DRM)' : ''}`}
                       </button>
 
                       {viewModePolicy !== 'open' && (
