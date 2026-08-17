@@ -335,9 +335,8 @@ export default function Receive() {
       return
     }
 
-    const individualFiles = unlockedFiles.filter(f => !f.isFullZip)
-    const filesToCount = individualFiles.length > 0 ? individualFiles.length : 1
-    const countToConsume = remainingViews !== null ? Math.min(remainingViews, filesToCount) : filesToCount
+    // Downloading the full package/zip counts as 1 package download
+    const countToConsume = 1
 
     // 1. Immediately decrement in real time
     setRemainingViews(prev => (prev !== null ? Math.max(0, prev - countToConsume) : null))
