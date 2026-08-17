@@ -20,9 +20,12 @@ export default function DrmViewer({
   const fileName = file.name || 'Protected_Document'
   const fileExt = fileName.split('.').pop().toLowerCase()
 
+  const [canvasReady, setCanvasReady] = useState(false)
+
   // Generate Object URL from Buffer if available with robust lifecycle
   useEffect(() => {
     let createdUrl = ''
+    setCanvasReady(false)
     if (file.url) {
       setBlobUrl(file.url)
     } else if (file.buffer) {
@@ -134,11 +137,19 @@ export default function DrmViewer({
       const canvas = canvasRef.current
       const ctx = canvas.getContext('2d')
       const img = new Image()
+      img.crossOrigin = 'anonymous'
       img.onload = () => {
-        canvas.width = img.naturalWidth || 800
-        canvas.height = img.naturalHeight || 600
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        ctx.drawImage(img, 0, 0)
+        const w = img.naturalWidth || img.width || 800
+        const h = img.naturalHeight || img.height || 600
+        canvas.width = w
+        canvas.height = h
+        ctx.clearRect(0, 0, w, h)
+        ctx.drawImage(img, 0, 0, w, h)
+        setCanvasReady(true)
+      }
+      img.onerror = () => {
+        // Canvas draw failed, fallback to <img> will be used
+        setCanvasReady(false)
       }
       img.src = blobUrl
     }
@@ -259,14 +270,33 @@ export default function DrmViewer({
           </div>
         )}
 
-        {/* 1. IMAGE READER (Canvas Rendered to prevent direct DOM extraction) */}
+        {/* 1. IMAGE READER (Canvas with img fallback) */}
         {isImage && blobUrl && (
           <div style={{ transform: `scale(${zoomLevel})`, transition: 'transform 0.2s', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* Canvas for DRM protection - hidden if rendering failed */}
             <canvas
               ref={canvasRef}
               className={styles.imageViewer}
               onContextMenu={e => e.preventDefault()}
+              style={{ display: canvasReady ? 'block' : 'none' }}
             />
+            {/* Fallback <img> shown while canvas loads or if it fails */}
+            {!canvasReady && (
+              <img
+                src={blobUrl}
+                alt={fileName}
+                draggable={false}
+                onContextMenu={e => e.preventDefault()}
+                style={{
+                  maxWidth: '90vw',
+                  maxHeight: '80vh',
+                  objectFit: 'contain',
+                  borderRadius: '12px',
+                  boxShadow: '0 10px 40px rgba(0, 0, 0, 0.8)',
+                  pointerEvents: blockScreenshots ? 'none' : 'auto'
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -295,11 +325,20 @@ export default function DrmViewer({
 
         {/* 4. PDF READER */}
         {isPdf && blobUrl && (
-          <iframe
-            src={`${blobUrl}#toolbar=0&navpanes=0`}
-            title={fileName}
+          <object
+            data={blobUrl}
+            type="application/pdf"
             className={styles.pdfFrame}
-          />
+            title={fileName}
+          >
+            {/* Fallback iframe if <object> fails */}
+            <iframe
+              src={`${blobUrl}#toolbar=0&navpanes=0`}
+              title={fileName}
+              className={styles.pdfFrame}
+              style={{ border: 'none' }}
+            />
+          </object>
         )}
 
         {/* 5. CODE & TEXT READER (Pristine Formatted Monospace with Line Numbers) */}

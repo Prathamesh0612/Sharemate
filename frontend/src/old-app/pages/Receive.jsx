@@ -173,9 +173,10 @@ const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCo
                     <img
                         src={url}
                         alt={fileName}
-                        className="max-w-full max-h-full object-contain"
+                        className="max-h-[80vh] max-w-full object-contain rounded-xl shadow-2xl"
                         draggable="false"
                         onContextMenu={(e) => blockScreenshots && e.preventDefault()}
+                        style={{ pointerEvents: blockScreenshots ? 'none' : 'auto' }}
                     />
                 )}
                 {isVideo && (
@@ -184,7 +185,7 @@ const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCo
                         controls
                         controlsList="nodownload"
                         disablePictureInPicture
-                        className="max-w-full max-h-[80vh]"
+                        className="max-w-full max-h-[80vh] rounded-xl"
                         onContextMenu={(e) => blockScreenshots && e.preventDefault()}
                     />
                 )}
@@ -198,24 +199,12 @@ const DrmViewer = ({ url, fileName, watermarkText, blockScreenshots, remainingCo
                     </div>
                 )}
                 {isPdf && (
-                    <object
-                        data={url}
-                        type="application/pdf"
-                        className="w-full h-full border-none"
+                    <iframe
+                        src={`${url}#toolbar=0&navpanes=0`}
                         title={fileName}
-                        aria-label={fileName}
-                    >
-                        <div className="flex flex-col items-center gap-4 p-8 text-center">
-                            <FileIcon size={48} className="text-indigo-400" />
-                            <p className="text-white font-semibold">{fileName}</p>
-                            <p className="text-gray-400 text-sm">
-                                Your browser cannot render this PDF inline.
-                            </p>
-                            <p className="text-gray-600 text-xs">
-                                (This is a view-only session — downloading is disabled)
-                            </p>
-                        </div>
-                    </object>
+                        className="w-full h-full border-none rounded-xl"
+                        style={{ minHeight: '80vh' }}
+                    />
                 )}
                 {isText && <TextViewer url={url} blockScreenshots={blockScreenshots} />}
                 {!isImage && !isVideo && !isAudio && !isPdf && !isText && (
