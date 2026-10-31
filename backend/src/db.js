@@ -7,6 +7,21 @@
 // ============================================================
 
 export async function getActiveUploadNode(db, fileSizeBytes) {
+  // 0. Opportunistically release space from stale/abandoned pending uploads (> 2 hours old)
+  try {
+    const stalePending = await db
+      .prepare(`SELECT file_id, node_id, file_size FROM files WHERE status = 'pending' AND is_deleted = 0 AND created_at < datetime('now', '-120 minutes') LIMIT 20`)
+      .all();
+    for (const f of (stalePending.results || [])) {
+      if (f.node_id && f.file_size) {
+        await decrementNodeUsage(db, f.node_id, f.file_size, f.file_id);
+      }
+      await db.prepare(`UPDATE files SET is_deleted = 1 WHERE file_id = ?`).bind(f.file_id).run();
+    }
+  } catch (e) {
+    // Non-fatal
+  }
+
   // 1. Fetch active storage nodes in sequential priority order (Node 1 first, then Node 2, etc.)
   const result = await db
     .prepare(`SELECT * FROM storage_nodes WHERE is_active = 1 ORDER BY created_at ASC, node_id ASC`)

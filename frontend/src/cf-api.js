@@ -20,6 +20,16 @@ import JSZip from 'jszip';
 
 const CF_WORKER_URL = (import.meta.env.VITE_CF_WORKER_URL || '').replace(/\/$/, '');
 
+// Chunked encryption constants — keeps RAM usage tiny (~32MB) even for 2GB files!
+const CHUNK_MAGIC = new Uint8Array([0x53, 0x4d, 0x43, 0x31]); // "SMC1" (ShareMate Chunked v1)
+const ENCRYPTION_CHUNK_SIZE = 16 * 1024 * 1024; // 16 MB plaintext per chunk
+const GCM_TAG_BYTES = 16;
+
+// Client-side ZIP bomb protection constants
+export const MAX_TOTAL_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB max extracted size
+export const MAX_ZIP_ENTRIES = 500; // Max files inside an archive
+export const MAX_COMPRESSION_RATIO = 100; // Block extreme compression ratio bombs
+
 // ============================================================
 // UPLOAD FLOW
 // ============================================================
@@ -28,8 +38,8 @@ const CF_WORKER_URL = (import.meta.env.VITE_CF_WORKER_URL || '').replace(/\/$/, 
  * Uploads one or more files with client-side encryption.
  * Supports PIN, QR, and Email delivery modes.
  *
- * For multiple files: packs them into a single encrypted ZIP archive
- * so that they share a single PIN, ID, and download link.
+ * ALL zipping is strictly client-side: the server always receives 1 single encrypted
+ * file (or 1 single encrypted ZIP archive) and sends 1 single file back.
  *
  * @param {object} opts
  * @param {File[]}   opts.files              - Array of File objects
@@ -59,20 +69,35 @@ export async function cfUpload({
   onProgress = () => {},
   pinLength = 8,
   turnstileToken = null,
+  oneDownloadPerDevice = false,
 }) {
   if (!files || files.length === 0) throw new Error('No files provided.');
+
+  const totalInputSize = files.reduce((sum, f) => sum + (f.size || 0), 0);
+  if (totalInputSize > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+    throw new Error('Total file size exceeds the maximum 2 GB limit.');
+  }
+  if (files.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`Cannot bundle more than ${MAX_ZIP_ENTRIES} files at once.`);
+  }
 
   let fileToUpload;
 
   if (files.length === 1) {
     fileToUpload = files[0];
   } else {
-    onProgress(2, 'Creating ZIP archive...');
+    onProgress(2, 'Creating client-side ZIP archive...');
     const zip = new JSZip();
     for (const file of files) {
-      zip.file(file.name, file);
+      // Use STORE (no CPU-heavy re-compression) so large files zip fast without freezing the browser
+      zip.file(file.name, file, { compression: 'STORE' });
     }
-    const zipContent = await zip.generateAsync({ type: 'blob' });
+    const zipContent = await zip.generateAsync(
+      { type: 'blob', compression: 'STORE', streamFiles: true },
+      (meta) => {
+        onProgress(2 + Math.round((meta.percent || 0) * 0.12), `Packing files... ${Math.round(meta.percent || 0)}%`);
+      }
+    );
     const firstBase = files[0].name.split('.')[0];
     const zipName = `${firstBase}-and-${files.length - 1}-others.zip`;
     fileToUpload = new File([zipContent], zipName, { type: 'application/zip' });
@@ -81,7 +106,7 @@ export async function cfUpload({
   const result = await uploadSingleFile(fileToUpload, {
     deliveryMode, recipientEmails, expirySeconds, maxDownloads,
     viewOption, blockScreenshots, watermark, otpLength, otpType,
-    pinLength, turnstileToken,
+    pinLength, turnstileToken, oneDownloadPerDevice,
   }, onProgress);
 
   return [result];
@@ -195,7 +220,7 @@ async function uploadSingleFile(file, opts, onProgress) {
     viewOption, blockScreenshots, watermark, otpLength, otpType, turnstileToken, pinLength, oneDownloadPerDevice } = opts;
 
   // STEP 1: Generate encryption key
-  onProgress(5, 'Generating encryption key...');
+  onProgress(15, 'Generating encryption key...');
   const password = generatePinForEncryption(pinLength);
   const salt     = crypto.getRandomValues(new Uint8Array(16));
   const iv       = crypto.getRandomValues(new Uint8Array(12));
@@ -204,22 +229,19 @@ async function uploadSingleFile(file, opts, onProgress) {
   const saltB64 = arrayBufferToBase64(salt);
   const ivB64   = arrayBufferToBase64(iv);
 
-  // STEP 2: Read file
-  onProgress(10, 'Reading file...');
-  const fileBytes = await readFileAsArrayBuffer(file);
+  // STEP 2: Calculate exact encrypted size BEFORE encrypting so we can validate Turnstile immediately
+  // (Prevents Turnstile token from expiring while a 1.6 GB file is being encrypted!)
+  const totalChunks = Math.max(1, Math.ceil(file.size / ENCRYPTION_CHUNK_SIZE));
+  const expectedEncryptedSize = CHUNK_MAGIC.byteLength + file.size + (totalChunks * GCM_TAG_BYTES);
 
-  // STEP 3: Encrypt
-  onProgress(20, 'Encrypting file...');
-  const encryptedBuffer = await encryptData(aesKey, iv, fileBytes);
-
-  // STEP 4: Request upload URL from Worker
-  onProgress(30, 'Requesting secure upload slot...');
+  // STEP 3: Request upload URL from Worker FIRST (validates Turnstile while fresh)
+  onProgress(18, 'Requesting secure upload slot...');
   const uploadRes = await cfFetch('/api/request-upload', {
     method: 'POST',
     body: JSON.stringify({
       uploadType: 'file',
       filename:    file.name,
-      fileSize:    encryptedBuffer.byteLength,
+      fileSize:    expectedEncryptedSize,
       contentType: 'application/octet-stream',
       expirySeconds, maxDownloads,
       iv: ivB64, salt: saltB64,
@@ -234,41 +256,55 @@ async function uploadSingleFile(file, opts, onProgress) {
 
   const { presignedUploadUrl, file_id, pin, node_id, deleteToken, confirmToken, expires_at } = uploadRes;
 
-  // STEP 5: Upload encrypted bytes directly to R2 (bypasses Vercel!)
-  onProgress(40, `Uploading ${file.name}...`);
-  const r2Res = await uploadToR2WithProgress(presignedUploadUrl, encryptedBuffer, (pct) => {
-    onProgress(40 + Math.round(pct * 0.5), `Uploading... ${Math.round(pct * 100)}%`);
-  });
+  try {
+    // STEP 4: Encrypt file in 16 MB slices into a Blob (avoids 1.6GB single ArrayBuffer OOM crash!)
+    onProgress(22, 'Encrypting file in chunks...');
+    const encryptedBlob = await encryptFileInChunks(file, aesKey, iv, (pct) => {
+      onProgress(22 + Math.round(pct * 18), `Encrypting... ${Math.round(pct * 100)}%`);
+    });
 
-  if (!r2Res.ok) {
-    throw new Error(`R2 upload failed: ${r2Res.status} ${r2Res.statusText}`);
-  }
+    // STEP 5: Upload encrypted Blob directly to R2 with automatic retry on network hiccups
+    onProgress(40, `Uploading ${file.name}...`);
+    const r2Res = await uploadToR2WithRetry(presignedUploadUrl, encryptedBlob, (pct) => {
+      onProgress(40 + Math.round(pct * 50), `Uploading... ${Math.round(pct * 100)}%`);
+    });
 
-  // STEP 6: Build shareUrl (key is in URL hash — NEVER sent to server)
-  const shareUrl = buildShareUrl(pin, password, deliveryMode, file_id);
+    if (!r2Res.ok) {
+      throw new Error(`R2 upload failed: ${r2Res.status} ${r2Res.statusText}`);
+    }
 
-  // STEP 7: Confirm upload with Worker (triggers email if email mode)
-  onProgress(92, 'Confirming upload...');
-  await cfFetch('/api/confirm-upload', {
-    method: 'POST',
-    body: JSON.stringify({
-      file_id,
-      node_id,
+    // STEP 6: Build shareUrl (key is in URL hash — NEVER sent to server)
+    const shareUrl = buildShareUrl(pin, password, deliveryMode, file_id);
+
+    // STEP 7: Confirm upload with Worker (triggers email if email mode)
+    onProgress(92, 'Confirming upload...');
+    await cfFetch('/api/confirm-upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        file_id,
+        node_id,
+        shareUrl,
+        confirmToken,
+      }),
+    });
+
+    onProgress(100, 'Done!');
+
+    return {
+      pin,
       shareUrl,
-      confirmToken,
-    }),
-  });
-
-  onProgress(100, 'Done!');
-
-  return {
-    pin,
-    shareUrl,
-    expiresAt: expires_at,
-    deleteToken,
-    filename: file.name,
-    key: password,  // Keep in memory for PIN mode (so uploader can share the full URL)
-  };
+      expiresAt: expires_at,
+      deleteToken,
+      filename: file.name,
+      key: password,  // Keep in memory for PIN mode (so uploader can share the full URL)
+    };
+  } catch (err) {
+    // Release reserved storage node quota immediately if upload or encryption fails!
+    if (deleteToken) {
+      cfDeleteUpload(deleteToken).catch(() => {});
+    }
+    throw err;
+  }
 }
 
 // ============================================================
@@ -453,31 +489,40 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
     };
   }
 
-  // FILE: download from R2 and decrypt
+  // FILE: download from R2 and decrypt in chunks (avoids 1.6GB single ArrayBuffer crash)
   onProgress(25, 'Downloading encrypted file...');
   const response = await fetch(data.presignedDownloadUrl);
   if (!response.ok) throw new Error(`Download failed: ${response.status}`);
 
-  const encryptedBuffer = await downloadWithProgress(response, (pct) => {
-    onProgress(25 + Math.round(pct * 55), 'Downloading...');  // 25% → 80%
+  const encryptedBlob = await downloadAsBlobWithProgress(response, (pct) => {
+    onProgress(25 + Math.round(pct * 50), `Downloading... ${Math.round(pct * 100)}%`);  // 25% → 75%
   });
 
-  onProgress(82, 'Decrypting file...');
-  const decryptedBuffer = await decryptData(aesKey, ivBytes, encryptedBuffer);
+  onProgress(78, 'Decrypting file...');
+  const decryptedBlob = await decryptBlobInChunks(encryptedBlob, aesKey, ivBytes, contentType || 'application/octet-stream', (pct) => {
+    onProgress(78 + Math.round(pct * 17), `Decrypting... ${Math.round(pct * 100)}%`); // 78% → 95%
+  });
 
-  onProgress(95, 'Preparing file...');
+  onProgress(96, 'Preparing file...');
+
+  // Only convert to a single ArrayBuffer for files <= 250 MB (for inline DRM / JSZip preview).
+  // For massive files (> 250 MB), keep as a Blob so browser memory never overflows!
+  const decryptedBuffer = decryptedBlob.size <= 250 * 1024 * 1024
+    ? await decryptedBlob.arrayBuffer()
+    : null;
 
   // For view-only mode, return blob URL (caller opens DRM viewer)
-  // For download mode, trigger browser download
+  // For download mode, return decryptedBlob / decryptedBuffer
   if (viewOption === 'open') {
-    const blob = new Blob([decryptedBuffer], { type: contentType || 'application/octet-stream' });
-    const blobUrl = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(decryptedBlob);
     onProgress(100, 'Ready to view!');
     return {
       type: 'file', filename,
       blobUrl,       // Caller opens this in DRM viewer
       viewOption: 'open', blockScreenshots: !!blockScreenshots, watermark: !!watermark,
+      decryptedBlob,
       decryptedBuffer,
+      fileSize: decryptedBlob.size,
       downloadsRemaining,
       maxDownloads,
       downloadCount,
@@ -488,7 +533,9 @@ async function downloadAndDecrypt(data, keyFromHash, onProgress) {
     return {
       type: 'file', filename,
       viewOption: 'download', blockScreenshots: false, watermark: false,
+      decryptedBlob,
       decryptedBuffer,
+      fileSize: decryptedBlob.size,
       contentType: contentType || 'application/octet-stream',
       downloadsRemaining,
       maxDownloads,
@@ -576,19 +623,118 @@ async function decryptData(key, iv, data) {
 }
 
 // ============================================================
-// FILE / NETWORK HELPERS
+// CHUNKED ENCRYPTION / DECRYPTION & NETWORK HELPERS
 // ============================================================
 
-function readFileAsArrayBuffer(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = e => resolve(e.target.result);
-    reader.onerror = reject;
-    reader.readAsArrayBuffer(file);
-  });
+/**
+ * Derives a unique 12-byte IV for a specific chunk index by XORing the last 4 bytes
+ * of the base IV with the big-endian 32-bit chunk index.
+ */
+function deriveChunkIv(baseIv, chunkIndex) {
+  const iv = new Uint8Array(baseIv);
+  iv[8]  ^= (chunkIndex >>> 24) & 0xff;
+  iv[9]  ^= (chunkIndex >>> 16) & 0xff;
+  iv[10] ^= (chunkIndex >>> 8)  & 0xff;
+  iv[11] ^= chunkIndex & 0xff;
+  return iv;
 }
 
-async function uploadToR2WithProgress(presignedUrl, encryptedBuffer, onProgress) {
+/**
+ * Encrypts a File/Blob in 16 MB slices so browser memory usage stays flat (~32 MB)
+ * even for 1.6 GB - 2 GB files.
+ */
+async function encryptFileInChunks(file, aesKey, baseIv, onProgress) {
+  const encryptedParts = [CHUNK_MAGIC];
+  const totalSize = file.size;
+
+  if (totalSize === 0) {
+    const emptyEnc = await encryptData(aesKey, deriveChunkIv(baseIv, 0), new ArrayBuffer(0));
+    encryptedParts.push(new Uint8Array(emptyEnc));
+    onProgress(1);
+    return new Blob(encryptedParts, { type: 'application/octet-stream' });
+  }
+
+  let offset = 0;
+  let chunkIndex = 0;
+
+  while (offset < totalSize) {
+    const end = Math.min(offset + ENCRYPTION_CHUNK_SIZE, totalSize);
+    const slice = file.slice(offset, end);
+    const sliceBuffer = await slice.arrayBuffer();
+    const chunkIv = deriveChunkIv(baseIv, chunkIndex);
+    const encryptedChunk = await encryptData(aesKey, chunkIv, sliceBuffer);
+
+    encryptedParts.push(new Uint8Array(encryptedChunk));
+    offset = end;
+    chunkIndex++;
+    onProgress(offset / totalSize);
+  }
+
+  return new Blob(encryptedParts, { type: 'application/octet-stream' });
+}
+
+/**
+ * Decrypts a Blob that was encrypted either with chunked format ("SMC1")
+ * or legacy single-buffer AES-GCM.
+ */
+async function decryptBlobInChunks(encryptedBlob, aesKey, baseIv, contentType, onProgress) {
+  // Check for "SMC1" magic header (4 bytes)
+  if (encryptedBlob.size >= CHUNK_MAGIC.byteLength + GCM_TAG_BYTES) {
+    const headerBuf = await encryptedBlob.slice(0, CHUNK_MAGIC.byteLength).arrayBuffer();
+    const header = new Uint8Array(headerBuf);
+    const isChunked = header.every((b, i) => b === CHUNK_MAGIC[i]);
+
+    if (isChunked) {
+      const decryptedParts = [];
+      const encryptedChunkSize = ENCRYPTION_CHUNK_SIZE + GCM_TAG_BYTES;
+      const totalSize = encryptedBlob.size;
+      let offset = CHUNK_MAGIC.byteLength;
+      let chunkIndex = 0;
+
+      while (offset < totalSize) {
+        const end = Math.min(offset + encryptedChunkSize, totalSize);
+        const sliceBuffer = await encryptedBlob.slice(offset, end).arrayBuffer();
+        const chunkIv = deriveChunkIv(baseIv, chunkIndex);
+        const decryptedChunk = await decryptData(aesKey, chunkIv, sliceBuffer);
+
+        decryptedParts.push(new Uint8Array(decryptedChunk));
+        offset = end;
+        chunkIndex++;
+        onProgress((offset - CHUNK_MAGIC.byteLength) / Math.max(1, totalSize - CHUNK_MAGIC.byteLength));
+      }
+
+      return new Blob(decryptedParts, { type: contentType });
+    }
+  }
+
+  // Fallback for legacy single-buffer encrypted files
+  const fullBuffer = await encryptedBlob.arrayBuffer();
+  const decryptedBuffer = await decryptData(aesKey, baseIv, fullBuffer);
+  onProgress(1);
+  return new Blob([decryptedBuffer], { type: contentType });
+}
+
+async function uploadToR2WithRetry(presignedUrl, encryptedBody, onProgress, maxRetries = 3) {
+  let lastError;
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      const res = await uploadToR2WithProgress(presignedUrl, encryptedBody, onProgress);
+      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429)) {
+        return res;
+      }
+      lastError = new Error(`R2 upload failed with status ${res.status}`);
+    } catch (err) {
+      lastError = err;
+    }
+    // Wait before retrying (1.5s, 3s)
+    if (attempt < maxRetries - 1) {
+      await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+    }
+  }
+  throw lastError || new Error('R2 upload failed after multiple retries');
+}
+
+async function uploadToR2WithProgress(presignedUrl, encryptedBody, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', presignedUrl);
@@ -599,14 +745,20 @@ async function uploadToR2WithProgress(presignedUrl, encryptedBuffer, onProgress)
     });
 
     xhr.addEventListener('load', () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, statusText: xhr.statusText }));
-    xhr.addEventListener('error', () => reject(new Error('XHR upload failed')));
-    xhr.send(encryptedBuffer);
+    xhr.addEventListener('error', () => reject(new Error('Network error during file upload to storage.')));
+    xhr.addEventListener('abort', () => reject(new Error('File upload was aborted.')));
+    xhr.send(encryptedBody);
   });
 }
 
-async function downloadWithProgress(response, onProgress) {
+async function downloadAsBlobWithProgress(response, onProgress) {
   const contentLength = response.headers.get('Content-Length');
   const total = contentLength ? parseInt(contentLength, 10) : 0;
+  if (!response.body) {
+    const blob = await response.blob();
+    onProgress(1);
+    return blob;
+  }
   const reader = response.body.getReader();
   const chunks = [];
   let loaded = 0;
@@ -619,15 +771,14 @@ async function downloadWithProgress(response, onProgress) {
     if (total > 0) onProgress(loaded / total);
   }
 
-  const totalLen = chunks.reduce((s, c) => s + c.length, 0);
-  const result = new Uint8Array(totalLen);
-  let offset = 0;
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
-  return result.buffer;
+  // Return as Blob directly without allocating a giant contiguous Uint8Array copy!
+  return new Blob(chunks, { type: 'application/octet-stream' });
 }
 
-export function triggerDownload(buffer, filename, contentType = 'application/octet-stream') {
-  const blob = new Blob([buffer], { type: contentType });
+export function triggerDownload(bufferOrBlob, filename, contentType = 'application/octet-stream') {
+  const blob = bufferOrBlob instanceof Blob
+    ? bufferOrBlob
+    : new Blob([bufferOrBlob], { type: contentType });
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
   a.href = url;
@@ -637,7 +788,7 @@ export function triggerDownload(buffer, filename, contentType = 'application/oct
   document.body.removeChild(a);
   setTimeout(() => {
     try { URL.revokeObjectURL(url); } catch (e) {}
-  }, 15000);
+  }, 60000);
 }
 
 function arrayBufferToBase64(buffer) {

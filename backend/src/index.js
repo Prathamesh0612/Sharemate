@@ -312,13 +312,16 @@ async function handleRequestUpload(request, env, ip, logPrefix, requestId) {
       }
       isLargeFile = true;
 
-      if (!turnstileToken && env.ENVIRONMENT !== 'development') {
-        return jsonError('Turnstile verification is required for files larger than 250 MB.', 401, requestId);
-      }
-      if (turnstileToken) {
-        const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development', env.ENVIRONMENT === 'development');
-        if (!isHuman) {
-          return jsonError('Turnstile verification failed for large file upload. Please complete the captcha.', 401, requestId);
+      // Only verify Turnstile here if not already verified in the email block above
+      if (!modes.includes('email')) {
+        if (!turnstileToken && env.ENVIRONMENT !== 'development') {
+          return jsonError('Turnstile verification is required for files larger than 250 MB.', 401, requestId);
+        }
+        if (turnstileToken) {
+          const isHuman = await verifyTurnstileToken(turnstileToken, env.TURNSTILE_SECRET_KEY, env.ENVIRONMENT === 'development', env.ENVIRONMENT === 'development');
+          if (!isHuman) {
+            return jsonError('Turnstile verification failed for large file upload. Please complete the captcha.', 401, requestId);
+          }
         }
       }
 
@@ -343,7 +346,8 @@ async function handleRequestUpload(request, env, ip, logPrefix, requestId) {
   const deleteToken  = generateDeleteToken();
   const confirmToken = generateUUID();
   const hashedConfirmToken = await hashOtp(confirmToken, file_id, env.OTP_SECRET);
-  const expires_at   = calculateExpiry(isLargeFile ? Math.min(safeExpirySeconds, 3600) : safeExpirySeconds);
+  // Start with a generous window during upload; actual expiry countdown is finalized on /api/confirm-upload
+  const expires_at   = calculateExpiry(safeExpirySeconds);
 
   // ── OTP for email mode ──
   let otp_hash = null;
@@ -407,7 +411,7 @@ async function handleRequestUpload(request, env, ip, logPrefix, requestId) {
     original_filename: filename || 'file',
     file_size: fileSize,
     content_type: contentType || 'application/octet-stream',
-    iv, salt, expires_at, max_downloads: isLargeFile ? 1 : safeMaxDownloads,
+    iv, salt, expires_at, max_downloads: safeMaxDownloads,
     view_option: viewOption, block_screenshots: blockScreenshots, watermark,
     delivery_mode: deliveryMode, recipient_emails: recipientEmails,
     otp_hash, otp_length: safeOtpLength, otp_type: safeOtpType,
@@ -415,7 +419,9 @@ async function handleRequestUpload(request, env, ip, logPrefix, requestId) {
     one_download_per_device: safeOneDownloadPerDevice,
   });
 
-  const presignedUploadUrl = await getPresignedUploadUrl(node, fileKey, contentType, fileSize, safeExpirySeconds);
+  // Give large uploads up to 2 hours to finish uploading to R2 regardless of how short the post-upload expiry is
+  const uploadUrlValidSeconds = Math.max(7200, safeExpirySeconds);
+  const presignedUploadUrl = await getPresignedUploadUrl(node, fileKey, contentType, fileSize, uploadUrlValidSeconds);
 
   return jsonOk({
     uploadType: 'file',
@@ -449,7 +455,7 @@ async function handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId) 
 
   // Look up the file to get its TRUSTED file_size and tokens from DB
   const file = await env.DB
-    .prepare(`SELECT upload_type, delivery_mode, recipient_emails, otp_hash, otp_length, otp_type, pin, expires_at, original_filename, file_size, node_id, file_key, confirm_token, confirmed_at FROM files WHERE file_id = ?`)
+    .prepare(`SELECT upload_type, delivery_mode, recipient_emails, otp_hash, otp_length, otp_type, pin, expires_at, created_at, original_filename, file_size, node_id, file_key, confirm_token, confirmed_at FROM files WHERE file_id = ?`)
     .bind(file_id)
     .first();
 
@@ -475,12 +481,13 @@ async function handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId) 
       }
       const r2Meta = await getR2ObjectMetadata(node, file.file_key);
       if (r2Meta.contentLength !== file.file_size) {
-        // Size mismatch! Delete the mismatch physically and mark deleted in DB
+        // Size mismatch! Delete the mismatch physically, free reserved node space, and mark deleted in DB
         if (ctx) {
           ctx.waitUntil(deleteFromR2(file, env));
         } else {
           await deleteFromR2(file, env);
         }
+        await decrementNodeUsage(env.DB, file.node_id, file.file_size, file_id);
         await env.DB.prepare(`UPDATE files SET is_deleted = 1 WHERE file_id = ?`).bind(file_id).run();
         return jsonError('Uploaded file size mismatch. Upload rejected.', 400);
       }
@@ -497,10 +504,19 @@ async function handleConfirmUpload(request, env, ctx, ip, logPrefix, requestId) 
 
   await incrementUploadStats(env.DB, file.file_size || 0, file.file_size > 250 * 1024 * 1024);
 
+  // Refresh expires_at so the expiry timer starts from when the upload actually finished confirming
+  let updatedExpiresAt = file.expires_at;
+  if (file.created_at && file.expires_at) {
+    const intendedDurationMs = new Date(file.expires_at).getTime() - new Date(file.created_at).getTime();
+    if (intendedDurationMs > 0) {
+      updatedExpiresAt = new Date(Date.now() + intendedDurationMs).toISOString();
+    }
+  }
+
   // Mark as confirmed and record timestamp
   await env.DB
-    .prepare(`UPDATE files SET confirmed_at = datetime('now'), status = 'active' WHERE file_id = ?`)
-    .bind(file_id)
+    .prepare(`UPDATE files SET confirmed_at = datetime('now'), status = 'active', expires_at = ? WHERE file_id = ?`)
+    .bind(updatedExpiresAt, file_id)
     .run();
 
   const allowedModes = parseDeliveryModes(file.delivery_mode);
@@ -1062,7 +1078,7 @@ async function buildDownloadResponse(file, env) {
     nodeCredentials,
     file.file_key,
     file.original_filename,
-    300  // URL valid for 5 minutes
+    3600  // URL valid for 1 hour so large files up to 2GB can finish downloading
   );
 
   return jsonOk({
@@ -1166,11 +1182,14 @@ export async function cleanupExpiredFiles(env) {
     console.warn('[cron] Hit max iterations. Some files may need another cleanup pass.');
   }
 
-  // Also clean up pending abandoned uploads
-  const pending = await env.DB.prepare(`SELECT * FROM files WHERE status = 'pending' AND created_at < datetime('now', '-30 minutes')`).all();
+  // Also clean up pending abandoned uploads (give large uploads 2 hours before treating as abandoned)
+  const pending = await env.DB.prepare(`SELECT * FROM files WHERE status = 'pending' AND created_at < datetime('now', '-120 minutes')`).all();
   if (pending.results?.length) {
     console.log(`[cron] Found ${pending.results.length} abandoned uploads to clean up.`);
     for (const f of pending.results) {
+      if (f.file_key && f.node_id) {
+        try { await deleteFromR2(f, env); } catch {}
+      }
       if (f.node_id && f.file_size) {
         await decrementNodeUsage(env.DB, f.node_id, f.file_size, f.file_id);
       }

@@ -38,7 +38,9 @@ export default function Send() {
   const turnstileRef = useRef(null)
 
   const isLocal = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  const requiresTurnstile = !isLocal && method === 'Email'
+  const totalSelectedBytes = mode === 'file' ? files.reduce((sum, f) => sum + (f.size || 0), 0) : 0
+  const isLargeFileUpload = mode === 'file' && totalSelectedBytes > 245 * 1024 * 1024 // ~245MB threshold (accounts for encryption overhead reaching 250MB)
+  const requiresTurnstile = !isLocal && (method === 'Email' || isLargeFileUpload)
 
   // Turnstile widget loader
   useEffect(() => {
@@ -75,6 +77,8 @@ export default function Send() {
 
     if (requiresTurnstile && turnstileLoaded && window.turnstile && turnstileRef.current) {
       try {
+        turnstileRef.current.innerHTML = ''
+        setTurnstileToken(null)
         localWidgetId = window.turnstile.render(turnstileRef.current, {
           sitekey: '0x4AAAAAADW1ZGdGr1xg-L7l',
           theme: 'light',
@@ -101,7 +105,7 @@ export default function Send() {
         setTurnstileWidgetId(null)
       }
     }
-  }, [turnstileLoaded, requiresTurnstile])
+  }, [turnstileLoaded, requiresTurnstile, method])
 
   // Advance Security state
   const [otpLength, setOtpLength] = useState('6')
@@ -118,7 +122,21 @@ export default function Send() {
   const [copiedPin, setCopiedPin] = useState(false)
 
   const handleFiles = (newFiles) => {
-    setFiles(prev => [...prev, ...Array.from(newFiles)])
+    const incoming = Array.from(newFiles)
+    setFiles(prev => {
+      const combined = [...prev, ...incoming]
+      if (combined.length > 500) {
+        setErrorMsg('Maximum 500 files can be bundled at once.')
+        return prev
+      }
+      const totalBytes = combined.reduce((s, f) => s + (f.size || 0), 0)
+      if (totalBytes > 2 * 1024 * 1024 * 1024) {
+        setErrorMsg('Total selected file size exceeds the 2 GB maximum limit.')
+        return prev
+      }
+      setErrorMsg('')
+      return combined
+    })
   }
 
   const removeFile = (index) => {
@@ -477,11 +495,28 @@ export default function Send() {
                 <div className={styles.captchaCard}>
                   <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
                   <p className={styles.captchaSub}>
-                    Email delivery mode requires human verification to protect recipient mailboxes from spam bots.
+                    {isLargeFileUpload
+                      ? 'Large file uploads (> 250 MB) and Email delivery require human verification to protect server bandwidth.'
+                      : 'Email delivery mode requires human verification to protect recipient mailboxes from spam bots.'}
                   </p>
                   <div style={{ display: 'flex', justifyContent: 'center', marginTop: '14px', minHeight: '65px' }}>
                     <div ref={turnstileRef} id="send-turnstile-widget" />
                   </div>
+                </div>
+              )}
+
+              {/* Progress & Error Feedback */}
+              {isUploading && (
+                <div style={{ margin: '15px 0', textAlign: 'center' }}>
+                  <p style={{ color: '#aa60c8', fontSize: '12px', fontWeight: 'bold' }}>{uploadStage} ({uploadProgress}%)</p>
+                  <div style={{ width: '100%', height: '4px', backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: '2px', marginTop: '6px', overflow: 'hidden' }}>
+                    <div style={{ width: `${uploadProgress}%`, height: '100%', backgroundColor: '#aa60c8', transition: 'width 0.2s' }} />
+                  </div>
+                </div>
+              )}
+              {errorMsg && (
+                <div style={{ color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', padding: '10px 15px', borderRadius: '15px', fontSize: '12px', margin: '15px 0', textAlign: 'center' }}>
+                  {errorMsg}
                 </div>
               )}
 
@@ -720,6 +755,34 @@ export default function Send() {
                 />
               )}
 
+              {/* Captcha Card for Large Files (> 250 MB) */}
+              {requiresTurnstile && (
+                <div className={styles.captchaCard}>
+                  <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
+                  <p className={styles.captchaSub}>
+                    Files larger than 250 MB require human verification to protect storage nodes from automated abuse.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '14px', minHeight: '65px' }}>
+                    <div ref={turnstileRef} id="send-turnstile-widget-qr" />
+                  </div>
+                </div>
+              )}
+
+              {/* Progress & Error Feedback */}
+              {isUploading && (
+                <div style={{ margin: '15px 0', textAlign: 'center' }}>
+                  <p style={{ color: '#aa60c8', fontSize: '12px', fontWeight: 'bold' }}>{uploadStage} ({uploadProgress}%)</p>
+                  <div style={{ width: '100%', height: '4px', backgroundColor: 'rgba(0,0,0,0.1)', borderRadius: '2px', marginTop: '6px', overflow: 'hidden' }}>
+                    <div style={{ width: `${uploadProgress}%`, height: '100%', backgroundColor: '#aa60c8', transition: 'width 0.2s' }} />
+                  </div>
+                </div>
+              )}
+              {errorMsg && (
+                <div style={{ color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', padding: '10px 15px', borderRadius: '15px', fontSize: '12px', margin: '15px 0', textAlign: 'center' }}>
+                  {errorMsg}
+                </div>
+              )}
+
               {/* Action Row */}
               <div className={styles.actionRow}>
                 <button
@@ -825,7 +888,7 @@ export default function Send() {
                     <div className={styles.fileList} onClick={e => e.stopPropagation()}>
                       {files.map((f, i) => (
                         <span key={i} className={styles.fileItem} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <span>📄 {f.name}</span>
+                          <span>📄 {f.name} ({(f.size / (1024 * 1024)).toFixed(2)} MB)</span>
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); removeFile(i); }}
@@ -863,6 +926,19 @@ export default function Send() {
                   onChange={e => setText(e.target.value)}
                   rows={5}
                 />
+              )}
+
+              {/* Captcha Card for Large Files (> 250 MB) */}
+              {requiresTurnstile && (
+                <div className={styles.captchaCard}>
+                  <h3 className={styles.captchaTitle}>Security Captcha Verification Required</h3>
+                  <p className={styles.captchaSub}>
+                    Files larger than 250 MB require human verification to protect storage nodes from automated abuse.
+                  </p>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginTop: '14px', minHeight: '65px' }}>
+                    <div ref={turnstileRef} id="send-turnstile-widget-pin" />
+                  </div>
+                </div>
               )}
 
               {/* Progress & Error Feedback */}

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
 import styles from './Receive.module.css'
-import { cfReceive, cfValidateOtp, cfResendOtp, cfConsumeDownload, triggerDownload } from '../cf-api'
+import { cfReceive, cfValidateOtp, cfResendOtp, cfConsumeDownload, triggerDownload, MAX_TOTAL_UNCOMPRESSED_BYTES, MAX_ZIP_ENTRIES, MAX_COMPRESSION_RATIO } from '../cf-api'
 import JSZip from 'jszip'
 import DrmViewer from '../components/DrmViewer'
 
@@ -204,28 +204,69 @@ export default function Receive() {
 
     try {
       const isZip = result.filename?.toLowerCase().endsWith('.zip') || result.contentType === 'application/zip'
-      if (isZip && result.decryptedBuffer) {
+      const rawPayload = result.decryptedBuffer || result.decryptedBlob
+      const payloadSize = result.fileSize || result.decryptedBlob?.size || result.decryptedBuffer?.byteLength || 0
+
+      // Only inspect ZIP contents in-browser if <= 250 MB (prevents OOM & ZIP bomb attacks on client)
+      if (isZip && rawPayload && payloadSize <= 250 * 1024 * 1024) {
         try {
-          const zip = await JSZip.loadAsync(result.decryptedBuffer)
+          const zip = await JSZip.loadAsync(rawPayload)
           const entries = []
+          let totalUncompressed = 0
+          let zipBombDetected = false
+          let zipBombReason = ''
+
           zip.forEach((relativePath, zipEntry) => {
             if (!zipEntry.dir) {
+              const uncompressedSize = zipEntry._data?.uncompressedSize || 0
+              const compressedSize = zipEntry._data?.compressedSize || 0
+
+              // Client-side ZIP bomb protection checks
+              if (entries.length >= MAX_ZIP_ENTRIES) {
+                zipBombDetected = true
+                zipBombReason = `Archive contains more than ${MAX_ZIP_ENTRIES} files.`
+                return
+              }
+              if (compressedSize > 1024 && uncompressedSize / compressedSize > MAX_COMPRESSION_RATIO && uncompressedSize > 50 * 1024 * 1024) {
+                zipBombDetected = true
+                zipBombReason = `Suspicious compression ratio detected in "${zipEntry.name}" (ZIP bomb protection).`
+                return
+              }
+              totalUncompressed += uncompressedSize
+              if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                zipBombDetected = true
+                zipBombReason = `Total uncompressed size exceeds the 2 GB safety limit (ZIP bomb protection).`
+                return
+              }
+
               entries.push({
                 id: zipEntry.name,
                 name: zipEntry.name,
-                size: zipEntry._data?.uncompressedSize || 0,
+                size: uncompressedSize,
                 entry: zipEntry,
                 isZipEntry: true,
               })
             }
           })
 
-          if (entries.length > 1) {
+          if (zipBombDetected) {
+            // Do NOT extract entries in browser — offer safe raw .zip download only
+            setUnlockedFiles([{
+              id: 'single_file',
+              name: result.filename,
+              size: payloadSize,
+              blob: result.decryptedBlob,
+              buffer: result.decryptedBuffer,
+              contentType: result.contentType || 'application/zip',
+            }])
+            setStatus({ type: 'error', msg: `⚠️ Client-side unzipping blocked: ${zipBombReason} You can still download the raw .zip archive safely.` })
+          } else if (entries.length > 1) {
             setUnlockedFiles([
               {
                 id: 'full_zip',
                 name: result.filename,
-                size: result.decryptedBuffer.byteLength,
+                size: payloadSize,
+                blob: result.decryptedBlob,
                 buffer: result.decryptedBuffer,
                 contentType: result.contentType || 'application/zip',
                 isFullZip: true,
@@ -246,7 +287,8 @@ export default function Receive() {
             setUnlockedFiles([{
               id: 'single_file',
               name: result.filename,
-              size: result.decryptedBuffer.byteLength,
+              size: payloadSize,
+              blob: result.decryptedBlob,
               buffer: result.decryptedBuffer,
               contentType: result.contentType,
             }])
@@ -257,7 +299,8 @@ export default function Receive() {
           setUnlockedFiles([{
             id: 'single_file',
             name: result.filename,
-            size: result.decryptedBuffer?.byteLength || 0,
+            size: payloadSize,
+            blob: result.decryptedBlob,
             buffer: result.decryptedBuffer,
             contentType: result.contentType,
           }])
@@ -267,18 +310,20 @@ export default function Receive() {
         const singleFileObj = {
           id: 'single_file',
           name: result.filename,
-          size: result.decryptedBuffer?.byteLength || 0,
+          size: payloadSize,
+          blob: result.decryptedBlob,
           buffer: result.decryptedBuffer,
           contentType: result.contentType,
         }
         setUnlockedFiles([singleFileObj])
         setStatus({ type: 'success', msg: 'File decrypted client-side and ready to view/download.' })
 
-        // Auto-open single file in DRM Viewer if viewOption is open
-        if (result.viewOption === 'open') {
+        // Auto-open single file in DRM Viewer if viewOption is open (and buffer is available)
+        if (result.viewOption === 'open' && (result.decryptedBuffer || result.decryptedBlob)) {
           setActiveDrmFile({
             name: result.filename,
             buffer: result.decryptedBuffer,
+            blobUrl: result.blobUrl,
             contentType: result.contentType
           })
         }
@@ -323,7 +368,13 @@ export default function Receive() {
     }
 
     let buf = file.buffer
-    if (!buf && file.entry) {
+    if (!buf && file.blob && file.blob.size <= 250 * 1024 * 1024) {
+      buf = await file.blob.arrayBuffer()
+    } else if (!buf && file.entry) {
+      if ((file.size || 0) > 250 * 1024 * 1024) {
+        setStatus({ type: 'error', msg: 'File is too large for inline browser preview. Please download it instead.' })
+        return
+      }
       buf = await file.entry.async('arraybuffer')
     }
     setActiveDrmFile({
@@ -378,16 +429,19 @@ export default function Receive() {
         }
       }
 
-      // 3. Trigger local file extraction/download
-      if (file.buffer) {
-        triggerDownload(file.buffer, file.name, file.contentType || 'application/octet-stream')
+      // 3. Trigger local file extraction/download (uses Blob directly for large files!)
+      if (file.blob || file.buffer) {
+        triggerDownload(file.blob || file.buffer, file.name, file.contentType || 'application/octet-stream')
       } else if (file.entry) {
-        const fileBuf = await file.entry.async('arraybuffer')
-        triggerDownload(fileBuf, file.name, 'application/octet-stream')
+        const fileBlob = await file.entry.async('blob')
+        if (fileBlob.size > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+          throw new Error('Extracted file exceeds 2 GB safety limit (ZIP bomb protection).')
+        }
+        triggerDownload(fileBlob, file.name, 'application/octet-stream')
       }
     } catch (err) {
       console.error('Download error:', err)
-      alert('Failed to download file.')
+      alert(err.message || 'Failed to download file.')
     } finally {
       setDownloadingFileId(null)
     }
@@ -431,15 +485,15 @@ export default function Receive() {
     // 3. Trigger download of full zip or all individual files
     const fullZip = unlockedFiles.find(f => f.isFullZip)
     if (fullZip) {
-      triggerDownload(fullZip.buffer, fullZip.name, fullZip.contentType || 'application/zip')
+      triggerDownload(fullZip.blob || fullZip.buffer, fullZip.name, fullZip.contentType || 'application/zip')
       return
     }
     for (const f of unlockedFiles) {
-      if (f.buffer) {
-        triggerDownload(f.buffer, f.name, f.contentType || 'application/octet-stream')
+      if (f.blob || f.buffer) {
+        triggerDownload(f.blob || f.buffer, f.name, f.contentType || 'application/octet-stream')
       } else if (f.entry) {
-        const fileBuf = await f.entry.async('arraybuffer')
-        triggerDownload(fileBuf, f.name, 'application/octet-stream')
+        const fileBlob = await f.entry.async('blob')
+        triggerDownload(fileBlob, f.name, 'application/octet-stream')
       }
     }
   }
