@@ -9,7 +9,7 @@ import About from './pages/About'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import Donate from './pages/Donate'
 
-import OldAdminRedirect from './old-app/pages/AdminRedirect'
+import AdminRedirect from './pages/AdminRedirect'
 
 function App() {
   return (
@@ -27,8 +27,8 @@ function App() {
         <Route path="/about" element={<About />} />
         <Route path="/privacy-policy" element={<PrivacyPolicy />} />
         <Route path="/donate" element={<Donate />} />
-        <Route path="/admin" element={<OldAdminRedirect />} />
-        <Route path="/admin/*" element={<OldAdminRedirect />} />
+        <Route path="/admin" element={<AdminRedirect />} />
+        <Route path="/admin/*" element={<AdminRedirect />} />
         <Route path="*" element={<Home />} />
       </Routes>
     </BrowserRouter>
