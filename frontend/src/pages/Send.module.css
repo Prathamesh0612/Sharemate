@@ -1,79 +1,3 @@
-.page {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background-color: var(--color-bg);
-}
-
-.main {
-  flex: 1;
-  padding: 30px 40px 60px;
-  max-width: 1100px;
-  width: 100%;
-  margin: 0 auto;
-  box-sizing: border-box;
-}
-
-/* ── Top Hero ── */
-.heroRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 28px;
-  gap: 20px;
-  flex-wrap: wrap;
-}
-
-.heroTitles {
-  flex: 1;
-  min-width: 320px;
-}
-
-.heroTitle {
-  font-size: 42px;
-  font-weight: 800;
-  color: var(--color-orchid);
-  line-height: 1.15;
-  margin-bottom: 8px;
-}
-
-.heroSub {
-  font-size: 20px;
-  font-weight: 500;
-  color: var(--color-orchid);
-  line-height: 1.35;
-  opacity: 0.9;
-}
-
-.heroLogo {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.logoImg {
-  width: 460px;
-  max-width: 100%;
-  height: auto;
-  object-fit: contain;
-}
-
-/* ── Form Card (Glassmorphism) ── */
-.formCard {
-  width: 100%;
-  padding: 36px 44px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  background: rgba(255, 255, 255, 0.38);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1.5px solid rgba(255, 255, 255, 0.75);
-  border-radius: 40px;
-  box-shadow: 0 12px 40px rgba(170, 96, 200, 0.14);
-}
-
 .cardHeader {
   display: flex;
   justify-content: space-between;
@@ -988,4 +912,26 @@
   text-align: center;
   margin: 0;
   opacity: 0.85;
+}
+
+@media (max-width: 620px) {
+  .cardTitle { font-size: 21px; }
+  .cardHeader { gap: 10px; }
+  .clearBtn { flex-shrink: 0; }
+  .methodBar { gap: 2px; padding: 4px; }
+  .methodBtn { padding: 12px 6px; font-size: 14px; flex: 1 0 auto; }
+  .typeSelector, .domainChips { gap: 6px; flex-wrap: wrap; }
+  .typeBtn, .chipBtn, .domainChip { padding: 9px 12px; }
+  .typeBtn { flex: 1 0 auto; }
+  .infoCard, .pinCard, .captchaCard, .connectBox, .dropZone { padding: 18px 12px; }
+  .pinCardHeader, .infoCard { flex-direction: column; align-items: flex-start; }
+  .sliderHeader, .resultItem, .linkCopyWrapper { flex-wrap: wrap; gap: 8px; }
+  .actionRow, .modalActionButtons { flex-direction: column; align-items: stretch; }
+  .actionRow button, .connectRoomBtn { padding-inline: 12px; }
+  .modalBackdrop { padding: 10px; }
+  .modalCard { padding: 20px 14px; border-radius: 24px; overflow-wrap: anywhere; }
+  .modalCard input, .timeBox, .linkInput { min-width: 0; max-width: 100%; }
+  .modalGrid2 { grid-template-columns: 1fr; }
+  .modalBtnGroup { flex-wrap: wrap; }
+  .qrCodeFrame svg { max-width: 100%; height: auto; }
 }

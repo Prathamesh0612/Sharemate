@@ -7,7 +7,7 @@
 
 .main {
   flex: 1;
-  padding: 30px 40px 60px;
+  padding: clamp(16px, 3vw, 30px) min(4vw, 40px) clamp(36px, 6vw, 60px);
   max-width: 900px;
   width: 100%;
   margin: 0 auto;
@@ -40,7 +40,7 @@
 }
 
 .heroTitle {
-  font-size: 38px;
+  font-size: clamp(26px, 5vw, 38px);
   line-height: 1.2;
 }
 
@@ -181,7 +181,7 @@
 }
 
 .ctaTitle {
-  font-size: 32px;
+  font-size: clamp(23px, 4vw, 32px);
   font-weight: 800;
   color: var(--color-orchid);
 }
@@ -210,4 +210,9 @@
 .ctaBtn:hover {
   background-color: var(--color-orchid-dark);
   transform: translateY(-2px);
+}
+
+@media (max-width: 620px) {
+  .policyCard, .contactCard { padding: 22px 16px; overflow-wrap: anywhere; }
+  .contactInner { padding: 14px; }
 }

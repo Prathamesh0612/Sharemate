@@ -1,0 +1,87 @@
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg);
+}
+
+.main {
+  flex: 1;
+  padding: 30px 40px 60px;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* ── Top Hero ── */
+.heroRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 28px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.heroTitles {
+  flex: 1;
+  min-width: 0;
+}
+
+.heroTitle {
+  font-size: 42px;
+  font-weight: 800;
+  color: var(--color-ink);
+  line-height: 1.15;
+  margin-bottom: 8px;
+}
+
+.heroSub {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--color-copy);
+  line-height: 1.35;
+}
+
+.heroLogo {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 46%;
+}
+
+.logoImg {
+  width: 460px;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+/* ── Card (Glassmorphism) ── */
+.card {
+  width: 100%;
+  padding: 36px 44px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  background: rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  border-radius: 40px;
+  box-shadow: 0 12px 40px rgba(170, 96, 200, 0.14);
+}
+
+@media (max-width: 850px) {
+  .main { padding: 20px 4vw 40px; }
+  .heroTitle { font-size: clamp(26px, 4vw, 34px); }
+  .heroSub { font-size: 16px; }
+  .card { padding: 24px 4vw; border-radius: 26px; gap: 16px; overflow-wrap: anywhere; }
+}
+@media (max-width: 620px) {
+  .heroRow { flex-direction: column-reverse; text-align: center; gap: 12px; margin-bottom: 20px; }
+  .heroLogo { max-width: min(76%, 300px); }
+  .card input, .card textarea { min-width: 0; font-size: 16px; }
+}

@@ -21,9 +21,9 @@ export default function Home() {
                 className={styles.logoImg}
               />
             </div>
+            <h1 className={styles.headline}>Send files to anyone, anywhere.</h1>
             <p className={styles.tagline}>
-              Transfer files to anyone, anywhere. Secured with OTP, protected by
-              encryption. no accounts, no friction, just sharing.
+              Encrypted transfers with one-time passcodes. No account needed.
             </p>
             <div className={styles.heroBtns}>
               <button className={styles.btnSend} onClick={() => navigate('/upload')}>
@@ -85,9 +85,9 @@ export default function Home() {
             <div className={styles.stepsRow}>
               {[
                 { n: '1', title: 'Select File', desc: 'Pick any file up to 2GB from your device.' },
-                { n: '2', title: 'Enter Email', desc: "Add recipient's email no account needed." },
+                { n: '2', title: 'Enter Email', desc: "Enter the recipient's email address." },
                 { n: '3', title: 'Upload & Send', desc: 'We send a secure OTP to the recipient.' },
-                { n: '4', Download: true, title: 'Download', desc: 'They verify with OTP and download instantly.' },
+                { n: '4', title: 'Download', desc: 'They verify with OTP and download instantly.' },
               ].map(({ n, title, desc }) => (
                 <div key={n} className={styles.stepCard}>
                   <span className={styles.stepNum}>{n}</span>
@@ -100,7 +100,7 @@ export default function Home() {
             {/* ── CTA Buttons ── */}
             <div className={styles.ctaRow}>
               <button className={styles.ctaOutline} onClick={() => navigate('/about')}>
-                Learn more about sharemate
+                Learn more about ShareMate
               </button>
               <button className={styles.ctaOutline} onClick={() => navigate('/service')}>
                 Explore all features

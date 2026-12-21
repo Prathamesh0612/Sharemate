@@ -10,7 +10,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 30px 40px 60px;
+  padding: clamp(16px, 3vw, 30px) min(4vw, 40px) clamp(36px, 6vw, 60px);
   max-width: 1000px;
   width: 100%;
   margin: 0 auto;
@@ -198,4 +198,13 @@
 
 .msgInput::placeholder {
   color: rgba(170, 96, 200, 0.55);
+}
+
+.msgInput { min-width: 0; }
+@media (max-width: 660px) {
+  .cardHeader { padding: 16px; flex-wrap: wrap; gap: 10px; }
+  .cardHeader > div { flex-wrap: wrap; }
+  .messagesArea { padding: 16px; }
+  .bubble { max-width: 88%; overflow-wrap: anywhere; }
+  .inputBar { padding: 10px; gap: 6px; }
 }

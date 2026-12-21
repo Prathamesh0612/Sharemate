@@ -50,3 +50,10 @@
 .links button:hover {
   color: var(--color-white);
 }
+
+@media (max-width: 820px) {
+  .footer { flex-direction: column; padding: 20px 12px; gap: 4px; }
+  .links { gap: 18px; flex-wrap: wrap; justify-content: center; }
+  .footer button { min-height: 44px; }
+  .copy { order: 1; font-size: 13px; }
+}

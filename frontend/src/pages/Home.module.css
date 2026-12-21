@@ -34,7 +34,7 @@
 }
 
 .logoBox {
-  margin-bottom: 18px;
+  margin-bottom: 4px;
   display: flex;
   justify-content: center;
   width: 100%;
@@ -48,26 +48,38 @@
   object-fit: contain;
 }
 
+.headline {
+  color: var(--color-ink);
+  font-size: clamp(24px, 3.2vw, 34px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  margin-bottom: 10px;
+}
+
 .tagline {
-  font-size: 22px;
-  font-style: italic;
-  font-weight: 600;
-  color: var(--color-orchid);
-  margin-bottom: 32px;
-  line-height: 1.5;
-  text-align: center;
-  max-width: 720px;
+  font-size: clamp(16px, 2vw, 18px);
+  color: var(--color-copy);
+  margin-bottom: 28px;
+  line-height: 1.55;
+  text-wrap: balance;
 }
 
 .heroBtns {
+  width: 100%;
   display: flex;
-  gap: 20px;
+  gap: 16px;
   justify-content: center;
   flex-wrap: wrap;
 }
 
+.heroBtns button {
+  min-width: 220px;
+  justify-content: center;
+}
+
 .btnSend {
-  background-color: var(--color-orchid);
+  background-color: var(--color-action);
   color: #ffffff;
   border: none;
   border-radius: var(--radius-pill);
@@ -84,14 +96,14 @@
 }
 
 .btnSend:hover {
-  background-color: var(--color-orchid-dark);
+  background-color: #7d359e;
   transform: translateY(-2px);
 }
 
 .btnReceive {
   background-color: transparent;
-  color: var(--color-orchid);
-  border: 2px solid var(--color-orchid);
+  color: var(--color-action);
+  border: 2px solid var(--color-action);
   border-radius: var(--radius-pill);
   padding: 12px 36px;
   font-size: 17px;
@@ -105,7 +117,7 @@
 }
 
 .btnReceive:hover {
-  background-color: var(--color-orchid);
+  background-color: var(--color-action);
   color: #ffffff;
   transform: translateY(-2px);
 }
@@ -124,7 +136,7 @@
   max-width: 900px;
   padding: 16px 28px;
   margin: 20px 0 40px;
-  background: rgba(234, 189, 230, 0.45);
+  background: rgba(255, 255, 255, 0.32);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.6);
@@ -142,15 +154,14 @@
 .statItem strong {
   font-size: 26px;
   font-weight: 800;
-  color: var(--color-orchid);
+  color: var(--color-action);
   line-height: 1.1;
 }
 
 .statItem span {
   font-size: 14px;
   font-weight: 600;
-  color: var(--color-orchid);
-  opacity: 0.85;
+  color: var(--color-copy);
 }
 
 .statDivider {
@@ -198,7 +209,7 @@
 .sectionTitle {
   font-size: 38px;
   font-weight: 800;
-  color: var(--color-orchid);
+  color: var(--color-ink);
   text-align: center;
   margin-bottom: 36px;
   letter-spacing: -0.5px;
@@ -244,22 +255,21 @@
 .stepNum {
   font-size: 46px;
   font-weight: 800;
-  color: var(--color-orchid);
+  color: var(--color-action);
   line-height: 1;
 }
 
 .stepTitle {
   font-size: 19px;
   font-weight: 700;
-  color: var(--color-orchid);
+  color: var(--color-ink);
   margin-top: 4px;
 }
 
 .stepDesc {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
-  color: var(--color-orchid);
-  opacity: 0.85;
+  color: var(--color-copy);
   line-height: 1.45;
 }
 
@@ -276,19 +286,19 @@
   background: rgba(255, 255, 255, 0.25);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 2px solid var(--color-orchid);
+  border: 2px solid var(--color-action);
   border-radius: var(--radius-pill);
   padding: 12px 36px;
   font-size: 15px;
   font-weight: 700;
-  color: var(--color-orchid);
+  color: var(--color-action);
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(170, 96, 200, 0.10);
   transition: all var(--transition);
 }
 
 .ctaOutline:hover {
-  background: var(--color-orchid);
+  background: var(--color-action);
   color: #ffffff;
   transform: translateY(-2px);
 }
@@ -327,15 +337,14 @@
 .benefitCard h2 {
   font-size: 22px;
   font-weight: 800;
-  color: var(--color-orchid);
+  color: var(--color-ink);
   margin-bottom: 12px;
 }
 
 .benefitCard p {
   font-size: 14.5px;
   font-weight: 500;
-  color: var(--color-orchid);
-  opacity: 0.85;
+  color: var(--color-copy);
   line-height: 1.55;
 }
 
@@ -352,33 +361,52 @@
 .faqItem h2 {
   font-size: 22px;
   font-weight: 800;
-  color: var(--color-orchid);
+  color: var(--color-ink);
   margin-bottom: 8px;
 }
 
 .faqItem p {
   font-size: 16px;
   font-weight: 500;
-  color: var(--color-orchid);
-  opacity: 0.9;
+  color: var(--color-copy);
   line-height: 1.6;
 }
 
-@media (max-width: 768px) {
-  .stepsRow, .benefits {
-    flex-direction: column;
-    align-items: center;
-  }
-  .stepCard, .benefitCard {
-    max-width: 100%;
-    width: 100%;
-  }
-  .statsBar {
-    flex-direction: column;
-    gap: 16px;
-  }
-  .statDivider {
-    width: 60px;
-    height: 1px;
-  }
+@media (max-width: 1040px) {
+  .stepsRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stepCard { min-width: 0; max-width: none; }
+  .benefitCard { min-width: 0; }
+}
+@media (max-width: 840px) {
+  .main { padding: 0 4vw 36px; }
+  .hero { padding: 20px 0 12px; }
+  .heroContent { min-width: 0; }
+  .tagline { margin-bottom: 24px; }
+  .lowerContainer { border-radius: 26px; }
+  .lowerContent { padding: 24px 4vw 32px; }
+  .sectionTitle { font-size: 28px; margin-bottom: 20px; }
+  .benefits { flex-direction: column; gap: 12px; margin-bottom: 28px; }
+  .benefitCard, .stepCard { padding: 20px 16px; border-radius: 22px; }
+  .faq { padding: 0; }
+  .faqItem h2, .benefitCard h2 { font-size: 19px; }
+  .faqItem p { font-size: 15px; }
+}
+@media (max-width: 650px) {
+  .statsBar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px 0; padding: 18px 4px; border-radius: 24px; margin-bottom: 20px; }
+  .statItem { text-align: center; }
+  .statItem span { font-size: 13px; }
+  .statDivider { display: none; }
+  .statItem:nth-child(4n + 1) { border-right: 1px solid #aa60c844; }
+  .heroBtns, .ctaRow { gap: 10px; width: 100%; }
+  .heroBtns button { min-width: 0; }
+  .btnSend, .btnReceive { flex: 1 0 auto; justify-content: center; padding: 12px 6px; gap: 6px; font-size: 14px; white-space: nowrap; }
+  .ctaOutline { width: 100%; padding: 12px; }
+  .stepsRow, .ctaRow { margin-bottom: 24px; }
+}
+@media (max-width: 480px) {
+  .stepsRow { grid-template-columns: 1fr; gap: 12px; }
+  .stepNum { font-size: 34px; }
+}
+@media (max-width: 360px) {
+  .heroBtns { flex-direction: column; }
 }

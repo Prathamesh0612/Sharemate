@@ -1,3 +1,4 @@
+import layout from './Transfer.module.css'
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'react-qr-code'
@@ -306,25 +307,25 @@ export default function Send() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={layout.page}>
       <Header />
-      <main className={styles.main}>
+      <main className={layout.main}>
 
         {/* ── Top Hero ── */}
-        <div className={styles.heroRow}>
-          <div className={styles.heroTitles}>
-            <h1 className={styles.heroTitle}>Send Large Files Securely</h1>
-            <h2 className={styles.heroSub}>
+        <div className={layout.heroRow}>
+          <div className={layout.heroTitles}>
+            <h1 className={layout.heroTitle}>Send Large Files Securely</h1>
+            <h2 className={layout.heroSub}>
               Upload up to 2GB. OTP secured, no<br />sign-up needed.
             </h2>
           </div>
-          <div className={styles.heroLogo}>
-            <img src="/sharemate-logo.png" alt="Sharemate" className={styles.logoImg} />
+          <div className={layout.heroLogo}>
+            <img src="/sharemate-logo.png" alt="Sharemate" className={layout.logoImg} />
           </div>
         </div>
 
         {/* ── Main Upload Card (Glassmorphism) ── */}
-        <div className={styles.formCard}>
+        <div className={layout.card}>
           {/* Card Header */}
           <div className={styles.cardHeader}>
             <div className={styles.headerLeft}>

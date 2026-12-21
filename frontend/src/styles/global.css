@@ -1,5 +1,5 @@
 /* ─── Sharemate Global Design System ─── */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,300;0,400;0,600;0,700;0,800;1,600&display=swap');
+@import "tailwindcss";
 
 *,
 *::before,
@@ -14,6 +14,9 @@
   --color-plum:           #d69ade;      /* Header pill background */
   --color-orchid:         #aa60c8;      /* Primary accent / active state */
   --color-orchid-dark:    #9147ad;      /* Hover / darker accent */
+  --color-ink:            #552467;
+  --color-copy:           #744285;
+  --color-action:         #9244b3;
   --color-orchid-faint:   rgba(170, 96, 200, 0.12);
   --color-thistle:        #eabde6;      /* Card backgrounds */
   --color-thistle-soft:   rgba(234, 189, 230, 0.30);
@@ -24,7 +27,7 @@
   --color-green-light:    #ebffdf;      /* Support pill background */
 
   /* Typography */
-  --font-main: 'Noto Sans', Arial, sans-serif;
+  --font-main: 'Inter', 'Noto Sans', system-ui, sans-serif;
 
   /* Spacing */
   --radius-pill:   50px;
@@ -39,7 +42,7 @@ html {
   scroll-behavior: smooth;
 }
 
-body:not(.old-app-active) {
+body {
   font-family: var(--font-main);
   background-color: var(--color-bg);
   color: var(--color-orchid);
@@ -47,18 +50,33 @@ body:not(.old-app-active) {
   -webkit-font-smoothing: antialiased;
 }
 
-body:not(.old-app-active) button {
+body button {
   font-family: var(--font-main);
   cursor: pointer;
 }
 
-body:not(.old-app-active) a {
+body a {
   text-decoration: none;
   color: inherit;
 }
 
-body:not(.old-app-active) input, body:not(.old-app-active) textarea {
+body input, body textarea {
   font-family: var(--font-main);
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  :root { --transition: 0s; }
 }
 
 /* ─── Shared Page Layout ─── */

@@ -4,7 +4,8 @@
   gap: 12px;
   margin: 16px 20px;
   padding: 12px 20px;
-  background-color: var(--color-plum);
+  background: linear-gradient(110deg, #deb1e8, #d59bdf);
+  border: 1px solid #ffffff80;
   border-radius: 40px;
   position: sticky;
   top: 16px;
@@ -15,11 +16,11 @@
 .brand {
   font-size: 19px;
   font-weight: 800;
-  color: var(--color-white);
+  color: var(--color-ink);
   cursor: pointer;
   white-space: nowrap;
   margin-right: 8px;
-  letter-spacing: 0.3px;
+  letter-spacing: -0.04em;
   transition: opacity var(--transition);
 }
 
@@ -35,26 +36,26 @@
 }
 
 .navBtn {
-  border: 3px solid var(--color-white);
-  background-color: var(--color-plum);
-  color: var(--color-orchid);
+  border: 1.5px solid #ffffffcc;
+  background-color: #ffffff38;
+  color: var(--color-ink);
   font-size: 15px;
   font-weight: 700;
-  padding: 6px 18px;
+  padding: 8px 18px;
   border-radius: 32px;
   transition: background-color var(--transition), color var(--transition), border-color var(--transition);
   white-space: nowrap;
 }
 
 .navBtn:hover {
-  background-color: rgba(255, 255, 255, 0.25);
+  background-color: rgba(255, 255, 255, 0.65);
   color: #5a1e7a;
 }
 
 .navBtn.active {
-  background-color: var(--color-orchid);
+  background-color: var(--color-action);
   color: var(--color-white);
-  border-color: var(--color-orchid);
+  border-color: var(--color-action);
 }
 
 .navBtn.support {
@@ -72,12 +73,12 @@
 }
 
 .getStarted {
-  border: 3px solid var(--color-white);
-  background-color: transparent;
+  border: 1.5px solid #ffffffcc;
+  background-color: var(--color-action);
   color: var(--color-white);
   font-size: 15px;
   font-weight: 700;
-  padding: 6px 22px;
+  padding: 8px 22px;
   border-radius: 32px;
   white-space: nowrap;
   transition: background-color var(--transition), color var(--transition);
@@ -86,5 +87,44 @@
 
 .getStarted:hover {
   background-color: var(--color-white);
-  color: var(--color-orchid);
+  color: var(--color-action);
+}
+
+.toggle { display: none; }
+
+@media (max-width: 1050px) {
+  .header { margin: 12px; top: 12px; padding: 8px 10px 8px 18px; gap: 8px; }
+  .brand { margin: 0; font-size: clamp(16px, 5vw, 19px); }
+  .getStarted { font-size: 14px; padding: 8px 14px; border-width: 2px; }
+  .toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    order: 1;
+    color: white;
+    border-radius: 50%;
+    background: var(--color-action);
+  }
+  .nav {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: min(100%, 360px);
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto;
+    padding: 12px;
+    border-radius: 24px;
+    background: var(--color-plum);
+    box-shadow: 0 10px 24px #632d7426;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .nav[data-open="true"] { display: grid; }
+  .navBtn { min-height: 44px; padding: 6px; color: #572268; background: var(--color-bg-light); }
+}
+
+@media (max-width: 360px) {
+  .getStarted { font-size: 13px; padding-inline: 9px; }
 }

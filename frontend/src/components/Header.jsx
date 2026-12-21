@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react'
+import { Menu, X } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import styles from './Header.module.css'
 
@@ -10,24 +12,53 @@ const NAV_ITEMS = [
 ]
 
 export default function Header() {
+  const [open, setOpen] = useState(false)
+  const toggle = useRef(null)
   const navigate = useNavigate()
   const { pathname } = useLocation()
 
+  function goTo(path) {
+    setOpen(false)
+    navigate(path)
+  }
+
   return (
-    <header className={styles.header}>
-      <h3 className={styles.brand} onClick={() => navigate('/home')}>
+    <header
+      className={styles.header}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && open) {
+          setOpen(false)
+          toggle.current.focus()
+        }
+      }}
+    >
+      <button className={styles.brand} onClick={() => goTo('/home')}>
         Sharemate
-      </h3>
-      <nav className={styles.nav}>
+      </button>
+      <button
+        ref={toggle}
+        className={styles.toggle}
+        aria-label={open ? 'Close menu' : 'Open menu'}
+        aria-expanded={open}
+        aria-controls="main-navigation"
+        onClick={() => setOpen(!open)}
+      >
+        {open ? <X /> : <Menu />}
+      </button>
+      <nav id="main-navigation" className={styles.nav} data-open={open}>
         {NAV_ITEMS.map(({ label, path }) => {
-          const isActive = pathname === path || 
-            (path === '/upload' && (pathname === '/upload' || pathname === '/send')) ||
+          const isActive = pathname === path ||
+            (path === '/upload' && pathname === '/send') ||
+            (path === '/service' && pathname === '/services') ||
             (path === '/connect' && pathname.startsWith('/connect'))
           return (
             <button
               key={label}
               className={`${styles.navBtn} ${isActive ? styles.active : ''}`}
-              onClick={() => navigate(path)}
+              onClick={() => goTo(path)}
             >
               {label}
             </button>
@@ -35,14 +66,14 @@ export default function Header() {
         })}
         <button
           className={`${styles.navBtn} ${styles.support} ${pathname === '/donate' ? styles.active : ''}`}
-          onClick={() => navigate('/donate')}
+          onClick={() => goTo('/donate')}
         >
           Support
         </button>
       </nav>
       <button
         className={styles.getStarted}
-        onClick={() => navigate('/upload')}
+        onClick={() => goTo('/upload')}
       >
         Get Started
       </button>

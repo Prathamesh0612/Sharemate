@@ -523,3 +523,10 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 520px) {
+  .main { padding-inline: 4vw; }
+  .donationCard { padding: 16px 12px; grid-template-columns: minmax(0, 1fr); }
+  .upiBar, .amountHeader, .qrHeader { flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+  .qrCodeBox svg { max-width: 100%; height: auto; }
+}

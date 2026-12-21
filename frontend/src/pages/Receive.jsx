@@ -1,3 +1,4 @@
+import layout from './Transfer.module.css'
 import { useState, useEffect, useRef } from 'react'
 import Header from '../components/Header'
 import Footer from '../components/Footer'
@@ -608,25 +609,25 @@ export default function Receive() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={layout.page}>
       <Header />
-      <main className={styles.main}>
+      <main className={layout.main}>
 
         {/* ── Top Hero ── */}
-        <div className={styles.heroRow}>
-          <div className={styles.heroTitles}>
-            <h1 className={styles.heroTitle}>Securely Receive Files</h1>
-            <h2 className={styles.heroSub}>
+        <div className={layout.heroRow}>
+          <div className={layout.heroTitles}>
+            <h1 className={layout.heroTitle}>Securely Receive Files</h1>
+            <h2 className={layout.heroSub}>
               Enter your OTP or PIN code to verify<br />and download.
             </h2>
           </div>
-          <div className={styles.heroLogo}>
-            <img src="/sharemate-logo.png" alt="Sharemate" className={styles.logoImg} />
+          <div className={layout.heroLogo}>
+            <img src="/sharemate-logo.png" alt="Sharemate" className={layout.logoImg} />
           </div>
         </div>
 
         {/* ── Main Receive Card (Glassmorphism) ── */}
-        <div className={styles.card}>
+        <div className={layout.card}>
           {/* Card Header */}
           <div className={styles.cardHeader}>
             <div className={styles.headerLeft}>
