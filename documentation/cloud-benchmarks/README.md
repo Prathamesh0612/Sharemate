@@ -2,6 +2,8 @@
 
 **Production reads succeeded. Production transfer speeds remain unmeasured.** On 23 December 2026, the public homepage, Worker health response and a homepage image each returned ten HTTP 200 responses. A separate local run verified all 200 encrypted transfers. No files were sent to the production Worker or R2.
 
+[Step 5 — Isolated Cloudflare transfer and D1 results](./step-5.md)
+
 [Live response samples](./public-read.json) · [Local transfer samples and batches](./local-repeat.json) · [Storage trials](../comparative-analysis/storage-trials.csv) · [Staging procedure](./staging.md)
 
 ## Live deployment

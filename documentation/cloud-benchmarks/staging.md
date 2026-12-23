@@ -1,6 +1,6 @@
 # Isolated cloud transfer procedure
 
-**Status — pending.** No isolated environment was available. The [runner](../../benchmarks/staging-r2.mjs) has only been exercised with [offline fixtures](../../benchmarks/staging-r2.test.mjs). No cloud transfer figures are included in the results.
+**R2 status — pending.** The [Step 5 staging experiment](./step-5.md) used Workers KV and D1. R2 was disabled on the test account. The [runner](../../benchmarks/staging-r2.mjs) has only been exercised with [offline fixtures](../../benchmarks/staging-r2.test.mjs). The KV results cannot be used to estimate R2 throughput.
 
 ## R2 component measurement
 
