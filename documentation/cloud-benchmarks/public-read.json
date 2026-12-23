@@ -1,0 +1,320 @@
+{
+  "version": "curl 8.23.0 (Windows) libcurl/8.23.0 Schannel zlib/1.3.2 WinIDN WinLDAP",
+  "targets": {
+    "homepage": [
+      "https://www.sharemate.live/",
+      "text/html"
+    ],
+    "health": [
+      "https://sharemate-backend.noreply-sharemate.workers.dev/api/health",
+      "application/json"
+    ],
+    "asset": [
+      "https://www.sharemate.live/sharemate-balls.png",
+      "image/png"
+    ]
+  },
+  "intervalAfterResponseMs": 1500,
+  "samples": [
+    {
+      "round": 1,
+      "resource": "homepage",
+      "at": "2026-12-23T12:04:55.717Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 158.282,
+      "totalMs": 160.45999999999998
+    },
+    {
+      "round": 1,
+      "resource": "health",
+      "at": "2026-12-23T12:04:57.406Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 214.901,
+      "totalMs": 214.985
+    },
+    {
+      "round": 1,
+      "resource": "asset",
+      "at": "2026-12-23T12:04:59.147Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 138.555,
+      "totalMs": 190.182
+    },
+    {
+      "round": 2,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:01.072Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 104.74600000000001,
+      "totalMs": 104.83000000000001
+    },
+    {
+      "round": 2,
+      "resource": "health",
+      "at": "2026-12-23T12:05:02.705Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 142.681,
+      "totalMs": 142.747
+    },
+    {
+      "round": 2,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:04.371Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 38.324,
+      "totalMs": 83.31
+    },
+    {
+      "round": 3,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:05.972Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 155.786,
+      "totalMs": 155.895
+    },
+    {
+      "round": 3,
+      "resource": "health",
+      "at": "2026-12-23T12:05:07.647Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 146.947,
+      "totalMs": 147.019
+    },
+    {
+      "round": 3,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:09.314Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 40.989,
+      "totalMs": 75.935
+    },
+    {
+      "round": 4,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:10.914Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 104.337,
+      "totalMs": 104.41300000000001
+    },
+    {
+      "round": 4,
+      "resource": "health",
+      "at": "2026-12-23T12:05:12.540Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 139.379,
+      "totalMs": 139.44
+    },
+    {
+      "round": 4,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:14.204Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 82.631,
+      "totalMs": 123.696
+    },
+    {
+      "round": 5,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:15.847Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 112.932,
+      "totalMs": 113.028
+    },
+    {
+      "round": 5,
+      "resource": "health",
+      "at": "2026-12-23T12:05:17.480Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 247.50300000000001,
+      "totalMs": 247.57399999999998
+    },
+    {
+      "round": 5,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:19.271Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 205.02300000000002,
+      "totalMs": 236.53199999999998
+    },
+    {
+      "round": 6,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:21.037Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 209.664,
+      "totalMs": 209.75199999999998
+    },
+    {
+      "round": 6,
+      "resource": "health",
+      "at": "2026-12-23T12:05:22.764Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 175.425,
+      "totalMs": 175.49200000000002
+    },
+    {
+      "round": 6,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:24.464Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 54.144,
+      "totalMs": 92.469
+    },
+    {
+      "round": 7,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:26.080Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 125.086,
+      "totalMs": 125.177
+    },
+    {
+      "round": 7,
+      "resource": "health",
+      "at": "2026-12-23T12:05:27.730Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 144.087,
+      "totalMs": 144.15900000000002
+    },
+    {
+      "round": 7,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:29.397Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 56.116,
+      "totalMs": 88.864
+    },
+    {
+      "round": 8,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:31.021Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 111.297,
+      "totalMs": 111.372
+    },
+    {
+      "round": 8,
+      "resource": "health",
+      "at": "2026-12-23T12:05:32.655Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 231.066,
+      "totalMs": 231.138
+    },
+    {
+      "round": 8,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:34.404Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 47.592000000000006,
+      "totalMs": 80.421
+    },
+    {
+      "round": 9,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:36.004Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 170.932,
+      "totalMs": 171.006
+    },
+    {
+      "round": 9,
+      "resource": "health",
+      "at": "2026-12-23T12:05:37.691Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 143.461,
+      "totalMs": 143.53
+    },
+    {
+      "round": 9,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:39.355Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 45.792,
+      "totalMs": 100.36200000000001
+    },
+    {
+      "round": 10,
+      "resource": "homepage",
+      "at": "2026-12-23T12:05:40.972Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1026,
+      "firstByteMs": 122.945,
+      "totalMs": 123.02499999999999
+    },
+    {
+      "round": 10,
+      "resource": "health",
+      "at": "2026-12-23T12:05:42.613Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 33,
+      "firstByteMs": 284.147,
+      "totalMs": 284.21299999999997
+    },
+    {
+      "round": 10,
+      "resource": "asset",
+      "at": "2026-12-23T12:05:44.418Z",
+      "http": "1.1",
+      "status": 200,
+      "bytes": 1034259,
+      "firstByteMs": 53.485,
+      "totalMs": 116.073
+    }
+  ]
+}
