@@ -1,0 +1,51 @@
+{
+  "node": "v26.13.1",
+  "platform": "win32",
+  "recorded": "2026-12-23T11:49:10.517Z",
+  "runs": [
+    {
+      "TZ": "UTC",
+      "passed": [
+        "nearest-rank p95, median and sample deviation",
+        "capacity, rollover, duplicate release and contention",
+        "actual transfer codec and HTTP byte counts at chunk boundaries",
+        "failed transfers count against success rate and contribute no throughput",
+        "five failed OTP checks lock the fixture until the 15-minute window resets",
+        "email-only access requires a matching recipient and current OTP",
+        "expired, deleted and exhausted records cannot be resolved",
+        "resend cooldown respects UTC and unauthorized deletion leaves data intact",
+        "QR text round trip through actual Worker routes and SQLite, with device policy retained",
+        "QR-only text requires the fragment and keeps it out of API requests",
+        "QR-only file requires the fragment and keeps it out of API requests",
+        "QR download rejects partial, altered and missing complete chunks",
+        "legacy single-buffer encrypted files still decrypt",
+        "PIN and previous numeric QR fragments still recover the same data",
+        "email retains email confirmation and recovery",
+        "email,qr retains email confirmation and recovery",
+        "email,qr,pin retains email confirmation and recovery"
+      ]
+    },
+    {
+      "TZ": "Asia/Kolkata",
+      "passed": [
+        "nearest-rank p95, median and sample deviation",
+        "capacity, rollover, duplicate release and contention",
+        "actual transfer codec and HTTP byte counts at chunk boundaries",
+        "failed transfers count against success rate and contribute no throughput",
+        "five failed OTP checks lock the fixture until the 15-minute window resets",
+        "email-only access requires a matching recipient and current OTP",
+        "expired, deleted and exhausted records cannot be resolved",
+        "resend cooldown respects UTC and unauthorized deletion leaves data intact",
+        "QR text round trip through actual Worker routes and SQLite, with device policy retained",
+        "QR-only text requires the fragment and keeps it out of API requests",
+        "QR-only file requires the fragment and keeps it out of API requests",
+        "QR download rejects partial, altered and missing complete chunks",
+        "legacy single-buffer encrypted files still decrypt",
+        "PIN and previous numeric QR fragments still recover the same data",
+        "email retains email confirmation and recovery",
+        "email,qr retains email confirmation and recovery",
+        "email,qr,pin retains email confirmation and recovery"
+      ]
+    }
+  ]
+}

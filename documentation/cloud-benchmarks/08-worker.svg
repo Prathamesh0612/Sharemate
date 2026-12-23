@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="492" viewBox="0 0 820 492" role="img" aria-labelledby="title">
+<title id="title">Median encrypted transfer rates by size and client count</title>
+<rect width="820" height="492" fill="#fff"/>
+<g font-family="Arial,sans-serif" font-size="17" fill="#172439">
+<text x="32" y="42" font-size="25" font-weight="700">Worker + D1 + KV · Median rate per client</text>
+<text x="32" y="86">Size / clients</text>
+<text x="178" y="86" fill="#5745ae">■ Upload (MiB/s)</text><text x="400" y="86" fill="#00776e">■ Download (MiB/s)</text>
+<text x="32" y="149">1 MiB / 1</text>
+<rect x="178" y="126" width="71.696645112193" height="18" rx="3" fill="#5745ae"/><text x="259.696645112193" y="141">0.93</text>
+<rect x="178" y="152" width="490.905128612561" height="18" rx="3" fill="#00776e"/><text x="678.9051286125609" y="167">6.36</text>
+<text x="32" y="229">1 MiB / 4</text>
+<rect x="178" y="206" width="57.06861649570275" height="18" rx="3" fill="#5745ae"/><text x="245.06861649570274" y="221">0.74</text>
+<rect x="178" y="232" width="482.5874499191636" height="18" rx="3" fill="#00776e"/><text x="670.5874499191636" y="247">6.25</text>
+<text x="32" y="309">20 MiB / 1</text>
+<rect x="178" y="286" width="194.6836021861417" height="18" rx="3" fill="#5745ae"/><text x="382.6836021861417" y="301">2.52</text>
+<rect x="178" y="312" width="520" height="18" rx="3" fill="#00776e"/><text x="708" y="327">6.73</text>
+<text x="32" y="389">20 MiB / 4</text>
+<rect x="178" y="366" width="93.25730013202632" height="18" rx="3" fill="#5745ae"/><text x="281.25730013202633" y="381">1.21</text>
+<rect x="178" y="392" width="275.4468067988051" height="18" rx="3" fill="#00776e"/><text x="463.4468067988051" y="407">3.57</text>
+<text x="32" y="464" font-size="15">Verified files only. Three of 20 uploads failed at 20 MiB with four clients.</text>
+</g></svg>
